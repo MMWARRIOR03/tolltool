@@ -1,0 +1,539 @@
+openapi: 3.0.3
+info:
+  title: GPS Toll System API
+  description: API for GPS-based dynamic toll collection system
+  version: 1.0.0
+  contact:
+    name: Toll System API Support
+    email: api-support@tollsystem.com
+
+servers:
+  - url: https://api.tollsystem.com/v1
+    description: Production server
+  - url: https://staging-api.tollsystem.com/v1
+    description: Staging server
+  - url: http://localhost:8080/api/v1
+    description: Development server
+
+security:
+  - BearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Initiate login with phone number
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: OTP sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Invalid phone number
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/verify-otp:
+    post:
+      tags:
+        - Authentication
+      summary: Verify OTP and get JWT token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OTPVerificationRequest'
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+        '400':
+          description: Invalid OTP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /vehicles:
+    get:
+      tags:
+        - Vehicles
+      summary: Get user's vehicles
+      responses:
+        '200':
+          description: List of vehicles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleListResponse'
+    post:
+      tags:
+        - Vehicles
+      summary: Register a new vehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleRegistrationRequest'
+      responses:
+        '201':
+          description: Vehicle registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleResponse'
+
+  /trips/current/{vehicleId}:
+    get:
+      tags:
+        - Trips
+      summary: Get current active trip for vehicle
+      parameters:
+        - name: vehicleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Current trip details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentTripResponse'
+        '404':
+          description: No active trip found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /trips/history/{vehicleId}:
+    get:
+      tags:
+        - Trips
+      summary: Get trip history for vehicle
+      parameters:
+        - name: vehicleId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Trip history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripHistoryResponse'
+
+  /wallet/balance:
+    get:
+      tags:
+        - Wallet
+      summary: Get wallet balance
+      responses:
+        '200':
+          description: Current wallet balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletBalanceResponse'
+
+  /wallet/topup:
+    post:
+      tags:
+        - Wallet
+      summary: Top up wallet balance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopUpRequest'
+      responses:
+        '200':
+          description: Top-up initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopUpResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - phoneNumber
+      properties:
+        phoneNumber:
+          type: string
+          pattern: '^\+91[0-9]{10}$'
+          example: '+919876543210'
+
+    LoginResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        sessionId:
+          type: string
+
+    OTPVerificationRequest:
+      type: object
+      required:
+        - phoneNumber
+        - otp
+        - sessionId
+      properties:
+        phoneNumber:
+          type: string
+        otp:
+          type: string
+          pattern: '^[0-9]{6}$'
+        sessionId:
+          type: string
+
+    AuthenticationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        token:
+          type: string
+        refreshToken:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+
+    User:
+      type: object
+      properties:
+        userId:
+          type: string
+        phoneNumber:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        isVerified:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    Vehicle:
+      type: object
+      properties:
+        vehicleId:
+          type: string
+        registrationNumber:
+          type: string
+        type:
+          type: string
+          enum: [CAR, MOTORCYCLE, TRUCK, BUS]
+        brand:
+          type: string
+        model:
+          type: string
+        isActive:
+          type: boolean
+        onboardDevice:
+          $ref: '#/components/schemas/DeviceInfo'
+
+    DeviceInfo:
+      type: object
+      properties:
+        deviceId:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, MAINTENANCE]
+        lastSeen:
+          type: string
+          format: date-time
+
+    Trip:
+      type: object
+      properties:
+        tripId:
+          type: string
+        vehicleId:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        startLocation:
+          $ref: '#/components/schemas/Location'
+        endLocation:
+          $ref: '#/components/schemas/Location'
+        currentLocation:
+          $ref: '#/components/schemas/Location'
+        distanceKm:
+          type: number
+          format: double
+        totalAmount:
+          type: number
+          format: double
+        estimatedAmount:
+          type: number
+          format: double
+        status:
+          type: string
+          enum: [ACTIVE, COMPLETED, CANCELLED, DISPUTED]
+        tollZones:
+          type: array
+          items:
+            $ref: '#/components/schemas/TollZoneEntry'
+        routePoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+
+    Location:
+      type: object
+      properties:
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+
+    TollZoneEntry:
+      type: object
+      properties:
+        zoneId:
+          type: string
+        zoneName:
+          type: string
+        entryTime:
+          type: string
+          format: date-time
+        exitTime:
+          type: string
+          format: date-time
+        entryPoint:
+          $ref: '#/components/schemas/Location'
+        exitPoint:
+          $ref: '#/components/schemas/Location'
+        amount:
+          type: number
+          format: double
+        pricingContext:
+          $ref: '#/components/schemas/PricingContext'
+
+    PricingContext:
+      type: object
+      properties:
+        baseRate:
+          type: number
+          format: double
+        trafficMultiplier:
+          type: number
+          format: double
+        timeMultiplier:
+          type: number
+          format: double
+
+    WalletBalance:
+      type: object
+      properties:
+        currentBalance:
+          type: number
+          format: double
+        pendingAmount:
+          type: number
+          format: double
+        lastUpdated:
+          type: string
+          format: date-time
+
+    Transaction:
+      type: object
+      properties:
+        transactionId:
+          type: string
+        type:
+          type: string
+          enum: [TOLL_PAYMENT, WALLET_TOPUP, REFUND, PENALTY]
+        amount:
+          type: number
+          format: double
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [PENDING, COMPLETED, FAILED, CANCELLED]
+        description:
+          type: string
+        tripId:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: string
+
+    # Response wrapper schemas
+    VehicleListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        vehicles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Vehicle'
+
+    VehicleResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        vehicle:
+          $ref: '#/components/schemas/Vehicle'
+
+    VehicleRegistrationRequest:
+      type: object
+      required:
+        - registrationNumber
+        - type
+        - brand
+        - model
+      properties:
+        registrationNumber:
+          type: string
+        type:
+          type: string
+          enum: [CAR, MOTORCYCLE, TRUCK, BUS]
+        brand:
+          type: string
+        model:
+          type: string
+
+    CurrentTripResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        trip:
+          $ref: '#/components/schemas/Trip'
+
+    TripHistoryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        trips:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trip'
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            hasNext:
+              type: boolean
+
+    WalletBalanceResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        balance:
+          $ref: '#/components/schemas/WalletBalance'
+
+    TopUpRequest:
+      type: object
+      required:
+        - amount
+        - paymentMethod
+      properties:
+        amount:
+          type: number
+          format: double
+          minimum: 10
+          maximum: 10000
+        paymentMethod:
+          type: string
+          enum: [UPI, CREDIT_CARD, DEBIT_CARD, NET_BANKING]
+        paymentDetails:
+          type: object
+
+    TopUpResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        transaction:
+          $ref: '#/components/schemas/Transaction'
+        paymentUrl:
+          type: string

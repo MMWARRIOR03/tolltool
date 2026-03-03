@@ -1,0 +1,419 @@
+package com.example.tollTool.integration;
+
+import com.example.tollTool.dto.AuthenticationRequest;
+import com.example.tollTool.dto.DeviceRegistrationRequest;
+import com.example.tollTool.dto.UserRegistrationRequest;
+import com.example.tollTool.entity.User;
+import com.example.tollTool.entity.UserStatus;
+import com.example.tollTool.repository.UserRepository;
+import com.example.tollTool.service.JwtAuthenticationService;
+import com.example.tollTool.service.TollUserPrincipal;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureWebMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Integration tests for authentication flows for all user types.
+ * Tests complete login flows, token usage, and authentication failure scenarios.
+ * Requirements: 7.1, 7.3
+ */
+@AutoConfigureWebMvc
+@Transactional
+class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
+
+    @Autowired
+    private WebApplicationContext context;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtAuthenticationService jwtAuthenticationService;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUpTest() {
+        mockMvc = MockMvcBuilders
+                .webAppContextSetup(context)
+                .apply(springSecurity())
+                .build();
+
+        // Clean up any existing test data
+        userRepository.deleteAll();
+    }
+
+    @Test
+    @DisplayName("Complete USER authentication flow")
+    void testCompleteUserAuthenticationFlow() throws Exception {
+        // 1. Register new user
+        UserRegistrationRequest registrationRequest = UserRegistrationRequest.builder()
+                .email("user.flow@example.com")
+                .phoneNumber("+919876543210")
+                .firstName("Flow")
+                .lastName("User")
+                .password("password123")
+                .address("123 Test Street")
+                .city("Test City")
+                .state("Test State")
+                .pincode("123456")
+                .build();
+
+        MvcResult registrationResult = mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(registrationRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andExpect(jsonPath("$.refreshToken").exists())
+                .andExpect(jsonPath("$.userType").value("USER"))
+                .andReturn();
+
+        JsonNode registrationResponse = objectMapper.readTree(registrationResult.getResponse().getContentAsString());
+        String registrationToken = registrationResponse.get("accessToken").asText();
+
+        // 2. Use token to access user endpoints
+        mockMvc.perform(get("/api/auth/profile")
+                .header("Authorization", "Bearer " + registrationToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("user.flow@example.com"))
+                .andExpect(jsonPath("$.userType").value("USER"));
+
+        // 3. Test user endpoint access
+        mockMvc.perform(get("/api/users/account")
+                .header("Authorization", "Bearer " + registrationToken))
+                .andExpect(status().isOk());
+
+        // 4. Test that user cannot access admin endpoints
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", "Bearer " + registrationToken))
+                .andExpect(status().isForbidden());
+
+        // 5. Login with same credentials
+        AuthenticationRequest loginRequest = AuthenticationRequest.builder()
+                .emailOrUsername("user.flow@example.com")
+                .password("password123")
+                .build();
+
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andExpect(jsonPath("$.userType").value("USER"))
+                .andReturn();
+
+        JsonNode loginResponse = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        String loginToken = loginResponse.get("accessToken").asText();
+
+        // 6. Verify new token works
+        mockMvc.perform(get("/api/auth/profile")
+                .header("Authorization", "Bearer " + loginToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("user.flow@example.com"));
+
+        // 7. Test token validation endpoint
+        mockMvc.perform(get("/api/auth/validate")
+                .header("Authorization", "Bearer " + loginToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Token is valid"));
+    }
+
+    @Test
+    @DisplayName("Complete ADMIN authentication flow")
+    void testCompleteAdminAuthenticationFlow() throws Exception {
+        // 1. Create admin user directly (admins are not registered through public endpoint)
+        User adminUser = User.builder()
+                .userId("ADMIN_FLOW_001")
+                .email("admin.flow@tollsystem.gov.in")
+                .phoneNumber("+919876543211")
+                .firstName("Flow")
+                .lastName("Admin")
+                .passwordHash(passwordEncoder.encode("adminpassword123"))
+                .status(UserStatus.ACTIVE)
+                .emailVerified(true)
+                .phoneVerified(true)
+                .userType("ADMIN")
+                .build();
+        userRepository.save(adminUser);
+
+        // 2. Login as admin
+        AuthenticationRequest loginRequest = AuthenticationRequest.builder()
+                .emailOrUsername("admin.flow@tollsystem.gov.in")
+                .password("adminpassword123")
+                .build();
+
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andExpect(jsonPath("$.userType").value("ADMIN"))
+                .andReturn();
+
+        JsonNode loginResponse = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        String adminToken = loginResponse.get("accessToken").asText();
+
+        // 3. Test admin can access admin endpoints
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // 4. Test admin can also access user endpoints (role hierarchy)
+        mockMvc.perform(get("/api/users/account")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // 5. Test admin profile access
+        mockMvc.perform(get("/api/auth/profile")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("admin.flow@tollsystem.gov.in"))
+                .andExpect(jsonPath("$.userType").value("ADMIN"));
+
+        // 6. Test admin-specific functionality
+        mockMvc.perform(get("/api/admin/system/health")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Complete DEVICE authentication flow")
+    void testCompleteDeviceAuthenticationFlow() throws Exception {
+        // 1. Authenticate device
+        MvcResult deviceAuthResult = mockMvc.perform(post("/api/auth/device")
+                .param("deviceId", "DEVICE_FLOW_001")
+                .param("vehicleId", "VEHICLE_FLOW_001")
+                .param("deviceSecret", "supersecretdevicekey123456"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andExpect(jsonPath("$.userType").value("DEVICE"))
+                .andReturn();
+
+        JsonNode deviceResponse = objectMapper.readTree(deviceAuthResult.getResponse().getContentAsString());
+        String deviceToken = deviceResponse.get("accessToken").asText();
+
+        // 2. Test device can access GPS endpoints
+        mockMvc.perform(post("/api/gps/location")
+                .header("Authorization", "Bearer " + deviceToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"latitude\": 28.6139, \"longitude\": 77.2090, \"timestamp\": \"2024-01-01T10:00:00Z\", \"vehicleId\": \"VEHICLE_FLOW_001\"}"))
+                .andExpect(status().isOk());
+
+        // 3. Test device cannot access user endpoints
+        mockMvc.perform(get("/api/users/account")
+                .header("Authorization", "Bearer " + deviceToken))
+                .andExpect(status().isForbidden());
+
+        // 4. Test device cannot access admin endpoints
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", "Bearer " + deviceToken))
+                .andExpect(status().isForbidden());
+
+        // 5. Test device token validation
+        mockMvc.perform(get("/api/auth/validate")
+                .header("Authorization", "Bearer " + deviceToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Token is valid"));
+    }
+
+    @Test
+    @DisplayName("Authentication failure scenarios")
+    void testAuthenticationFailureScenarios() throws Exception {
+        // 1. Login with non-existent user
+        AuthenticationRequest invalidUserRequest = AuthenticationRequest.builder()
+                .emailOrUsername("nonexistent@example.com")
+                .password("password123")
+                .build();
+
+        mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(invalidUserRequest)))
+                .andExpect(status().isUnauthorized());
+
+        // 2. Login with wrong password
+        User testUser = User.builder()
+                .userId("FAILURE_TEST_001")
+                .email("failure.test@example.com")
+                .phoneNumber("+919876543212")
+                .firstName("Failure")
+                .lastName("Test")
+                .passwordHash(passwordEncoder.encode("correctpassword"))
+                .status(UserStatus.ACTIVE)
+                .emailVerified(true)
+                .phoneVerified(true)
+                .build();
+        userRepository.save(testUser);
+
+        AuthenticationRequest wrongPasswordRequest = AuthenticationRequest.builder()
+                .emailOrUsername("failure.test@example.com")
+                .password("wrongpassword")
+                .build();
+
+        mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(wrongPasswordRequest)))
+                .andExpect(status().isUnauthorized());
+
+        // 3. Access protected endpoint without token
+        mockMvc.perform(get("/api/auth/profile"))
+                .andExpect(status().isUnauthorized());
+
+        // 4. Access protected endpoint with invalid token
+        mockMvc.perform(get("/api/auth/profile")
+                .header("Authorization", "Bearer invalid.token.here"))
+                .andExpect(status().isUnauthorized());
+
+        // 5. Access protected endpoint with malformed Authorization header
+        mockMvc.perform(get("/api/auth/profile")
+                .header("Authorization", "InvalidFormat token"))
+                .andExpect(status().isUnauthorized());
+
+        // 6. Device authentication with invalid secret
+        mockMvc.perform(post("/api/auth/device")
+                .param("deviceId", "DEVICE_INVALID")
+                .param("vehicleId", "VEHICLE_INVALID")
+                .param("deviceSecret", "short")) // Too short
+                .andExpect(status().isUnauthorized());
+
+        // 7. Device authentication with missing parameters
+        mockMvc.perform(post("/api/auth/device")
+                .param("deviceId", "DEVICE_MISSING"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Token expiration and refresh scenarios")
+    void testTokenExpirationAndRefreshScenarios() throws Exception {
+        // 1. Create user and get tokens
+        User testUser = User.builder()
+                .userId("REFRESH_TEST_001")
+                .email("refresh.test@example.com")
+                .phoneNumber("+919876543213")
+                .firstName("Refresh")
+                .lastName("Test")
+                .passwordHash(passwordEncoder.encode("password123"))
+                .status(UserStatus.ACTIVE)
+                .emailVerified(true)
+                .phoneVerified(true)
+                .build();
+        userRepository.save(testUser);
+
+        AuthenticationRequest loginRequest = AuthenticationRequest.builder()
+                .emailOrUsername("refresh.test@example.com")
+                .password("password123")
+                .build();
+
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode loginResponse = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        String accessToken = loginResponse.get("accessToken").asText();
+        String refreshToken = loginResponse.get("refreshToken").asText();
+
+        // 2. Verify access token works
+        mockMvc.perform(get("/api/auth/profile")
+                .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+
+        // 3. Test token refresh
+        mockMvc.perform(post("/api/auth/refresh")
+                .header("Authorization", "Bearer " + refreshToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andExpect(jsonPath("$.refreshToken").exists());
+
+        // 4. Test refresh with invalid token
+        mockMvc.perform(post("/api/auth/refresh")
+                .header("Authorization", "Bearer invalid.refresh.token"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Cross-user type token validation")
+    void testCrossUserTypeTokenValidation() throws Exception {
+        // Create tokens for different user types
+        TollUserPrincipal userPrincipal = TollUserPrincipal.builder()
+                .userId("CROSS_USER_001")
+                .email("cross.user@example.com")
+                .firstName("Cross")
+                .lastName("User")
+                .userType("USER")
+                .fullyVerified(true)
+                .authorities(List.of("ROLE_USER"))
+                .build();
+
+        TollUserPrincipal adminPrincipal = TollUserPrincipal.createForAdmin(
+                "CROSS_ADMIN_001",
+                "cross.admin@tollsystem.gov.in",
+                "Cross",
+                "Admin"
+        );
+
+        TollUserPrincipal devicePrincipal = TollUserPrincipal.createForDevice(
+                "CROSS_DEVICE_001",
+                "CROSS_VEHICLE_001"
+        );
+
+        String userToken = jwtAuthenticationService.generateAccessToken(userPrincipal);
+        String adminToken = jwtAuthenticationService.generateAccessToken(adminPrincipal);
+        String deviceToken = jwtAuthenticationService.generateAccessToken(devicePrincipal);
+
+        // Test that each token type can only access appropriate endpoints
+        
+        // User token tests
+        mockMvc.perform(get("/api/users/account")
+                .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        // Admin token tests
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/users/account")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // Device token tests
+        mockMvc.perform(post("/api/gps/location")
+                .header("Authorization", "Bearer " + deviceToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"latitude\": 28.6139, \"longitude\": 77.2090, \"timestamp\": \"2024-01-01T10:00:00Z\", \"vehicleId\": \"CROSS_VEHICLE_001\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/users/account")
+                .header("Authorization", "Bearer " + deviceToken))
+                .andExpect(status().isForbidden());
+    }
+}

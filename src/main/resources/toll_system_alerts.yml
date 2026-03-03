@@ -1,0 +1,182 @@
+# Alerting rules for GPS Toll Collection System
+groups:
+  - name: toll_system_alerts
+    rules:
+      # System Health Alerts
+      - alert: SystemHealthCritical
+        expr: system_health_score < 50
+        for: 1m
+        labels:
+          severity: critical
+          service: toll-system
+        annotations:
+          summary: "System health is critically low"
+          description: "System health score is {{ $value }}%, which is below the critical threshold of 50%"
+
+      - alert: SystemHealthWarning
+        expr: system_health_score < 80
+        for: 2m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "System health is degraded"
+          description: "System health score is {{ $value }}%, which is below the warning threshold of 80%"
+
+      # GPS Processing Alerts
+      - alert: GPSAccuracyCritical
+        expr: gps_accuracy_current > 50
+        for: 2m
+        labels:
+          severity: critical
+          service: toll-system
+        annotations:
+          summary: "GPS accuracy is critically poor"
+          description: "GPS accuracy is {{ $value }} meters, which exceeds the critical threshold of 50m"
+
+      - alert: GPSAccuracyWarning
+        expr: gps_accuracy_current > 20
+        for: 5m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "GPS accuracy is degraded"
+          description: "GPS accuracy is {{ $value }} meters, which exceeds the warning threshold of 20m"
+
+      - alert: GPSProcessingSlowCritical
+        expr: rate(gps_processing_duration_seconds_sum[5m]) / rate(gps_processing_duration_seconds_count[5m]) > 5
+        for: 2m
+        labels:
+          severity: critical
+          service: toll-system
+        annotations:
+          summary: "GPS processing is critically slow"
+          description: "GPS processing time is {{ $value }}s, which exceeds the critical threshold of 5s"
+
+      - alert: GPSValidationErrors
+        expr: rate(gps_validation_errors_total[5m]) > 0.1
+        for: 3m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "High GPS validation error rate"
+          description: "GPS validation errors are occurring at {{ $value }} errors/sec"
+
+      # Toll Processing Alerts
+      - alert: TollProcessingSlowCritical
+        expr: rate(toll_processing_duration_seconds_sum[5m]) / rate(toll_processing_duration_seconds_count[5m]) > 10
+        for: 2m
+        labels:
+          severity: critical
+          service: toll-system
+        annotations:
+          summary: "Toll processing is critically slow"
+          description: "Toll processing time is {{ $value }}s, which exceeds the critical threshold of 10s"
+
+      - alert: TollTransactionErrors
+        expr: rate(toll_transactions_errors_total[5m]) > 0.05
+        for: 3m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "High toll transaction error rate"
+          description: "Toll transaction errors are occurring at {{ $value }} errors/sec"
+
+      # Fraud Detection Alerts
+      - alert: FraudDetectionAccuracyLow
+        expr: fraud_detection_accuracy < 70
+        for: 5m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "Fraud detection accuracy is low"
+          description: "Fraud detection accuracy is {{ $value }}%, which is below the threshold of 70%"
+
+      - alert: HighFraudActivity
+        expr: rate(fraud_detected_total[1h]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "High fraud activity detected"
+          description: "Fraud detection rate is {{ $value }} cases/hour, which is above normal levels"
+
+      # Payment Processing Alerts
+      - alert: HighPaymentFailureRate
+        expr: rate(payment_failures_total[5m]) > 0.1
+        for: 3m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "High payment failure rate"
+          description: "Payment failures are occurring at {{ $value }} failures/sec"
+
+      # System Resource Alerts
+      - alert: HighMemoryUsage
+        expr: jvm_memory_usage_percentage > 85
+        for: 3m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value }}%, which exceeds the threshold of 85%"
+
+      - alert: CriticalMemoryUsage
+        expr: jvm_memory_usage_percentage > 95
+        for: 1m
+        labels:
+          severity: critical
+          service: toll-system
+        annotations:
+          summary: "Critical memory usage"
+          description: "Memory usage is {{ $value }}%, which exceeds the critical threshold of 95%"
+
+      # Database Performance Alerts
+      - alert: DatabaseSlowQueries
+        expr: rate(database_query_duration_seconds_sum[5m]) / rate(database_query_duration_seconds_count[5m]) > 1
+        for: 3m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "Database queries are slow"
+          description: "Average database query time is {{ $value }}s, which exceeds the threshold of 1s"
+
+      # Service Availability Alerts
+      - alert: ServiceDown
+        expr: up{job="toll-system"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: toll-system
+        annotations:
+          summary: "Toll system service is down"
+          description: "The toll system service has been down for more than 1 minute"
+
+      - alert: LowActiveVehicles
+        expr: system_vehicles_active < 10
+        for: 10m
+        labels:
+          severity: info
+          service: toll-system
+        annotations:
+          summary: "Low number of active vehicles"
+          description: "Only {{ $value }} vehicles are currently active, which may indicate a system issue"
+
+      # Queue Monitoring Alerts
+      - alert: HighQueueSize
+        expr: toll_processing_queue_size > 1000
+        for: 2m
+        labels:
+          severity: warning
+          service: toll-system
+        annotations:
+          summary: "High toll processing queue size"
+          description: "Toll processing queue size is {{ $value }}, which may indicate processing delays"

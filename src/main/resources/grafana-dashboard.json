@@ -1,0 +1,244 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "GPS Toll Collection System - Performance Dashboard",
+    "tags": ["toll-system", "gps", "performance"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "System Health Score",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "system_health_score",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "steps": [
+                {"color": "red", "value": 0},
+                {"color": "yellow", "value": 70},
+                {"color": "green", "value": 90}
+              ]
+            },
+            "unit": "percent"
+          }
+        },
+        "gridPos": {"h": 8, "w": 6, "x": 0, "y": 0}
+      },
+      {
+        "id": 2,
+        "title": "Active Vehicles",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "system_vehicles_active",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {"mode": "palette-classic"},
+            "unit": "short"
+          }
+        },
+        "gridPos": {"h": 8, "w": 6, "x": 6, "y": 0}
+      },
+      {
+        "id": 3,
+        "title": "GPS Accuracy",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "gps_accuracy_current",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "steps": [
+                {"color": "green", "value": 0},
+                {"color": "yellow", "value": 10},
+                {"color": "red", "value": 20}
+              ]
+            },
+            "unit": "lengthm"
+          }
+        },
+        "gridPos": {"h": 8, "w": 6, "x": 12, "y": 0}
+      },
+      {
+        "id": 4,
+        "title": "Fraud Detection Accuracy",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "fraud_detection_accuracy",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "steps": [
+                {"color": "red", "value": 0},
+                {"color": "yellow", "value": 80},
+                {"color": "green", "value": 95}
+              ]
+            },
+            "unit": "percent"
+          }
+        },
+        "gridPos": {"h": 8, "w": 6, "x": 18, "y": 0}
+      },
+      {
+        "id": 5,
+        "title": "Toll Processing Duration",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(toll_processing_duration_seconds_sum[5m]) / rate(toll_processing_duration_seconds_count[5m])",
+            "refId": "A",
+            "legendFormat": "Average Duration"
+          },
+          {
+            "expr": "histogram_quantile(0.95, rate(toll_processing_duration_seconds_bucket[5m]))",
+            "refId": "B",
+            "legendFormat": "95th Percentile"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Duration (seconds)",
+            "min": 0
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+      },
+      {
+        "id": 6,
+        "title": "GPS Processing Rate",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(gps_datapoints_total[5m])",
+            "refId": "A",
+            "legendFormat": "GPS Data Points/sec"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Rate (per second)",
+            "min": 0
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+      },
+      {
+        "id": 7,
+        "title": "Transaction Volume",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(toll_transactions_total[5m])",
+            "refId": "A",
+            "legendFormat": "Transactions/sec"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Rate (per second)",
+            "min": 0
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}
+      },
+      {
+        "id": 8,
+        "title": "Error Rates",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(toll_transactions_errors_total[5m])",
+            "refId": "A",
+            "legendFormat": "Toll Errors/sec"
+          },
+          {
+            "expr": "rate(gps_validation_errors_total[5m])",
+            "refId": "B",
+            "legendFormat": "GPS Errors/sec"
+          },
+          {
+            "expr": "rate(payment_failures_total[5m])",
+            "refId": "C",
+            "legendFormat": "Payment Failures/sec"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Rate (per second)",
+            "min": 0
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}
+      },
+      {
+        "id": 9,
+        "title": "Memory Usage",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "jvm_memory_usage_percentage",
+            "refId": "A",
+            "legendFormat": "Memory Usage %"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Percentage",
+            "min": 0,
+            "max": 100
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}
+      },
+      {
+        "id": 10,
+        "title": "Database Query Performance",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(database_query_duration_seconds_sum[5m]) / rate(database_query_duration_seconds_count[5m])",
+            "refId": "A",
+            "legendFormat": "Average Query Time"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Duration (seconds)",
+            "min": 0
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}
+      }
+    ],
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "refresh": "5s"
+  }
+}

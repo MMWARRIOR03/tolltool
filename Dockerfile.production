@@ -1,0 +1,87 @@
+# Production Dockerfile with Security Enhancements
+# GPS Dynamic Toll System
+
+# Multi-stage build for production
+# Stage 1: Build stage
+FROM maven:3.9.6-eclipse-temurin-17 AS builder
+
+WORKDIR /build
+
+# Copy Maven files
+COPY pom.xml .
+COPY .mvn .mvn
+COPY mvnw .
+COPY mvnw.cmd .
+
+# Download dependencies
+RUN mvn dependency:go-offline -B
+
+# Copy source code
+COPY src ./src
+
+# Build with production profile
+RUN mvn clean package -DskipTests -Pproduction -B
+
+# Stage 2: Runtime stage
+FROM eclipse-temurin:17-jre-alpine
+
+# Set metadata
+LABEL maintainer="GPS Toll System Team"
+LABEL version="1.0"
+LABEL description="GPS Dynamic Toll System API with enhanced security"
+
+# Install security updates and required packages
+RUN apk add --no-cache \
+    curl \
+    ca-certificates \
+    tzdata \
+    && rm -rf /var/cache/apk/*
+
+# Set timezone
+ENV TZ=Asia/Kolkata
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+# Create non-root user and group
+RUN addgroup -g 1001 -S tollsystem && \
+    adduser -u 1001 -S tollsystem -G tollsystem
+
+# Set working directory
+WORKDIR /app
+
+# Create necessary directories
+RUN mkdir -p /app/logs /app/config /app/tmp && \
+    chown -R tollsystem:tollsystem /app
+
+# Copy application JAR from builder
+COPY --from=builder /build/target/tollTool-*.jar app.jar
+
+# Copy configuration files
+COPY --from=builder /build/src/main/resources/application-production.properties config/
+COPY --from=builder /build/src/main/resources/logback-spring.xml config/
+
+# Set proper ownership
+RUN chown -R tollsystem:tollsystem /app
+
+# Switch to non-root user
+USER tollsystem
+
+# Expose application port
+EXPOSE 8080
+
+# Add health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8080/actuator/health || exit 1
+
+# Set JVM options for security and performance
+ENV JAVA_OPTS="-Xms512m -Xmx1024m \
+    -XX:+UseContainerSupport \
+    -XX:MaxRAMPercentage=75.0 \
+    -XX:+UseG1GC \
+    -XX:+UseStringDeduplication \
+    -XX:+OptimizeStringConcat \
+    -Djava.security.egd=file:/dev/./urandom \
+    -Dspring.profiles.active=production \
+    -Dlogging.config=/app/config/logback-spring.xml"
+
+# Run application
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

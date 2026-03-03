@@ -1,0 +1,193 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: toll-system-config
+  namespace: toll-system
+  labels:
+    app: toll-system
+data:
+  # Application Configuration
+  SPRING_PROFILES_ACTIVE: "production,kubernetes"
+  SERVER_PORT: "8080"
+  MANAGEMENT_SERVER_PORT: "8081"
+  
+  # Database Configuration
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres-service:5432/toll_system"
+  SPRING_DATASOURCE_USERNAME: "toll_user"
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "20"
+  SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "5"
+  
+  # JPA Configuration
+  SPRING_JPA_HIBERNATE_DDL_AUTO: "validate"
+  SPRING_JPA_SHOW_SQL: "false"
+  
+  # Redis Configuration
+  SPRING_DATA_REDIS_HOST: "redis-service"
+  SPRING_DATA_REDIS_PORT: "6379"
+  SPRING_DATA_REDIS_TIMEOUT: "2000ms"
+  
+  # RabbitMQ Configuration
+  SPRING_RABBITMQ_HOST: "rabbitmq-service"
+  SPRING_RABBITMQ_PORT: "5672"
+  SPRING_RABBITMQ_USERNAME: "guest"
+  SPRING_RABBITMQ_CONNECTION_TIMEOUT: "30000"
+  
+  # Security Configuration
+  TOLL_SECURITY_JWT_EXPIRATION: "86400000"
+  TOLL_SECURITY_RATE_LIMIT_ENABLED: "true"
+  TOLL_SECURITY_RATE_LIMIT_REQUESTS_PER_MINUTE: "1000"
+  
+  # GPS Processing Configuration
+  TOLL_GPS_VALIDATION_ENABLED: "true"
+  TOLL_GPS_VALIDATION_MAX_SPEED_KMH: "200"
+  TOLL_GPS_VALIDATION_MAX_TELEPORT_DISTANCE_KM: "50"
+  TOLL_GPS_VALIDATION_ACCURACY_THRESHOLD_METERS: "10"
+  TOLL_GPS_BATCH_PROCESSING_ENABLED: "true"
+  TOLL_GPS_BATCH_PROCESSING_BATCH_SIZE: "500"
+  TOLL_GPS_BATCH_PROCESSING_FLUSH_INTERVAL: "2000"
+  
+  # Fraud Detection Configuration
+  TOLL_FRAUD_DETECTION_ENABLED: "true"
+  TOLL_FRAUD_DETECTION_SPEED_THRESHOLD_KMH: "180"
+  TOLL_FRAUD_DETECTION_TELEPORT_THRESHOLD_KM: "50"
+  TOLL_FRAUD_DETECTION_COORDINATE_VALIDATION: "true"
+  TOLL_FRAUD_DETECTION_BLACKLIST_DURATION_HOURS: "72"
+  
+  # Dynamic Pricing Configuration
+  TOLL_PRICING_DYNAMIC_ENABLED: "true"
+  TOLL_PRICING_TRAFFIC_HIGH_DENSITY_THRESHOLD: "0.8"
+  TOLL_PRICING_TRAFFIC_LOW_DENSITY_THRESHOLD: "0.3"
+  TOLL_PRICING_TIME_PEAK_HOURS: "07:00-09:00,18:00-20:00"
+  TOLL_PRICING_WEATHER_ADJUSTMENT_ENABLED: "true"
+  TOLL_PRICING_CACHE_TTL_MINUTES: "2"
+  
+  # Payment Configuration
+  TOLL_PAYMENT_RETRY_MAX_ATTEMPTS: "5"
+  TOLL_PAYMENT_RETRY_INITIAL_DELAY: "2000"
+  TOLL_PAYMENT_RETRY_MULTIPLIER: "2.0"
+  TOLL_PAYMENT_GRACE_PERIOD_DAYS: "7"
+  TOLL_PAYMENT_TIMEOUT_SECONDS: "45"
+  
+  # Monitoring Configuration
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,metrics,prometheus"
+  MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: "never"
+  MANAGEMENT_METRICS_EXPORT_PROMETHEUS_ENABLED: "true"
+  MANAGEMENT_METRICS_TAGS_APPLICATION: "toll-system"
+  MANAGEMENT_METRICS_TAGS_ENVIRONMENT: "kubernetes"
+  
+  # Logging Configuration
+  LOGGING_LEVEL_COM_EXAMPLE_TOLLTOOL: "INFO"
+  LOGGING_LEVEL_ORG_SPRINGFRAMEWORK: "WARN"
+  LOGGING_LEVEL_ORG_HIBERNATE: "WARN"
+  LOGGING_FILE_NAME: "/app/logs/toll-system.log"
+  LOGGING_LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE: "100MB"
+  LOGGING_LOGBACK_ROLLINGPOLICY_MAX_HISTORY: "30"
+  
+  # JVM Configuration
+  JAVA_OPTS: >-
+    -XX:+UseContainerSupport
+    -XX:MaxRAMPercentage=75.0
+    -XX:+UseG1GC
+    -XX:+UseStringDeduplication
+    -XX:+OptimizeStringConcat
+    -XX:+HeapDumpOnOutOfMemoryError
+    -XX:HeapDumpPath=/app/logs/
+    -Djava.security.egd=file:/dev/./urandom
+    -Dspring.profiles.active=production,kubernetes
+  
+  # Async Configuration
+  SPRING_TASK_EXECUTION_POOL_CORE_SIZE: "20"
+  SPRING_TASK_EXECUTION_POOL_MAX_SIZE: "100"
+  SPRING_TASK_EXECUTION_POOL_QUEUE_CAPACITY: "2000"
+  SPRING_TASK_EXECUTION_POOL_KEEP_ALIVE: "300s"
+  
+  # Message Queue Configuration
+  TOLL_MESSAGING_RETRY_MAX_ATTEMPTS: "5"
+  TOLL_MESSAGING_RETRY_INITIAL_DELAY: "2000"
+  TOLL_MESSAGING_RETRY_MULTIPLIER: "2.0"
+  TOLL_MESSAGING_DEAD_LETTER_ENABLED: "true"
+  TOLL_MESSAGING_DEAD_LETTER_TTL: "604800000"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-config
+  namespace: toll-system
+  labels:
+    app: postgres
+data:
+  POSTGRES_DB: "toll_system"
+  POSTGRES_USER: "toll_user"
+  POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --locale=en_US.UTF-8"
+  PGDATA: "/var/lib/postgresql/data/pgdata"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  namespace: toll-system
+  labels:
+    app: redis
+data:
+  redis.conf: |
+    # Redis Configuration for Toll System
+    
+    # Network
+    bind 0.0.0.0
+    port 6379
+    
+    # General
+    daemonize no
+    supervised no
+    
+    # Persistence
+    save 900 1
+    save 300 10
+    save 60 10000
+    
+    # Memory Management
+    maxmemory 512mb
+    maxmemory-policy allkeys-lru
+    
+    # Append Only File
+    appendonly yes
+    appendfsync everysec
+    
+    # Logging
+    loglevel notice
+    
+    # Security
+    # requirepass will be set via secret
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-config
+  namespace: toll-system
+  labels:
+    app: rabbitmq
+data:
+  enabled_plugins: |
+    [rabbitmq_management,rabbitmq_prometheus].
+  
+  rabbitmq.conf: |
+    # RabbitMQ Configuration for Toll System
+    
+    # Networking
+    listeners.tcp.default = 5672
+    management.tcp.port = 15672
+    
+    # Memory and Disk
+    vm_memory_high_watermark.relative = 0.6
+    disk_free_limit.relative = 2.0
+    
+    # Clustering
+    cluster_formation.peer_discovery_backend = rabbit_peer_discovery_k8s
+    cluster_formation.k8s.host = kubernetes.default.svc.cluster.local
+    cluster_formation.k8s.address_type = hostname
+    
+    # Management
+    management.rates_mode = basic
+    
+    # Prometheus
+    prometheus.tcp.port = 15692

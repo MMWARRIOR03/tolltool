@@ -1,0 +1,60 @@
+# Prometheus configuration for GPS Toll Collection System
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - "toll_system_alerts.yml"
+
+scrape_configs:
+  # GPS Toll Collection System
+  - job_name: 'toll-system'
+    static_configs:
+      - targets: ['localhost:8080']
+    metrics_path: '/actuator/prometheus'
+    scrape_interval: 10s
+    scrape_timeout: 5s
+    
+  # JVM Metrics
+  - job_name: 'toll-system-jvm'
+    static_configs:
+      - targets: ['localhost:8080']
+    metrics_path: '/actuator/prometheus'
+    scrape_interval: 30s
+    params:
+      format: ['prometheus']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'jvm_.*'
+        target_label: __name__
+        replacement: '${1}'
+
+  # System Metrics (if node_exporter is running)
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['localhost:9100']
+    scrape_interval: 15s
+
+  # Database Metrics (if postgres_exporter is running)
+  - job_name: 'postgres-exporter'
+    static_configs:
+      - targets: ['localhost:9187']
+    scrape_interval: 30s
+
+  # RabbitMQ Metrics (if rabbitmq_prometheus plugin is enabled)
+  - job_name: 'rabbitmq'
+    static_configs:
+      - targets: ['localhost:15692']
+    scrape_interval: 30s
+
+  # Redis Metrics (if redis_exporter is running)
+  - job_name: 'redis-exporter'
+    static_configs:
+      - targets: ['localhost:9121']
+    scrape_interval: 30s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          - alertmanager:9093

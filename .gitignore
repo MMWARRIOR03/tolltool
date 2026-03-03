@@ -1,0 +1,106 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### macOS ###
+.DS_Store
+.AppleDouble
+.LSOverride
+
+### Kiro ###
+.kiro/
+
+### Documentation (exclude development/testing docs) ###
+*_SUMMARY.md
+*_REPORT.md
+*_GUIDE.md
+*_DOCUMENTATION.md
+*_ANALYSIS.md
+*_RESULTS.md
+*_REFERENCE.md
+*_FIX*.md
+*_ISSUE*.md
+ADMIN_*.md
+API_*.md
+AUTHENTICATION_*.md
+BACKEND_*.md
+COMPLETE_*.md
+COMPREHENSIVE_*.md
+DEPLOYMENT_*.md
+E2E_*.md
+ENVIRONMENT_*.md
+ESP32_*.md
+FLOW_*.md
+GPS_*.md
+METRICS_*.md
+PASSWORD_*.md
+SECURITY_*.md
+TASK_*.md
+TOLL_*.md
+TOPUP_*.md
+DOCKERFILE_*.md
+Phase*.md
+Phase*.pdf
+Phase*.txt
+Phase*.docx
+
+### Test Scripts ###
+*.sh
+!mvnw
+!scripts/deploy.sh
+
+### Python Test Files ###
+*test*.py
+*crack*.py
+*password*.py
+*bcrypt*.py
+
+### Test Data ###
+test-*.json
+setup-*.sql
+*-test-*.log
+
+### Java Test Utilities ###
+GeneratePasswordHash.class
+GeneratePasswordHash.java
+RunAuthTest.java
+
+### Postman Collections (keep if needed, or exclude) ###
+*.postman_collection.json
+
+### OpenAPI Spec (keep this one) ###
+# openapi-spec.yaml
+
+### Logs ###
+logs/
+*.log

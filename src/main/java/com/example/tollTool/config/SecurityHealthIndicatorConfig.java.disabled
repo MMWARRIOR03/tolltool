@@ -1,0 +1,26 @@
+package com.example.tollTool.config;
+
+import com.example.tollTool.service.SecurityHealthCheckService;
+import org.springframework.boot.actuator.health.HealthIndicator;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Configuration for security health indicators.
+ * Registers security health checks with Spring Boot Actuator.
+ */
+@Configuration
+public class SecurityHealthIndicatorConfig {
+
+    /**
+     * Registers the security health check service as a health indicator.
+     * This makes it available at /actuator/health/security
+     * 
+     * @param securityHealthCheckService Security health check service
+     * @return Health indicator for security services
+     */
+    @Bean("security")
+    public HealthIndicator securityHealthIndicator(SecurityHealthCheckService securityHealthCheckService) {
+        return securityHealthCheckService;
+    }
+}
