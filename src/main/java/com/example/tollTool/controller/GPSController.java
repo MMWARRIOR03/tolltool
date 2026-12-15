@@ -135,7 +135,7 @@ public class GPSController {
      * Get recent location history for a vehicle (Admin/User access)
      */
     @GetMapping("/location/history/{vehicleId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('USER')")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and @vehicleRepository.existsByVehicleIdAndOwnerId(#vehicleId, principal.userId))")
     public ResponseEntity<List<LocationData>> getLocationHistory(
             @PathVariable String vehicleId,
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int limit) {

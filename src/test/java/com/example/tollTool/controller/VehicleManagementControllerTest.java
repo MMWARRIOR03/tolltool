@@ -30,8 +30,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Unit tests for VehicleManagementController
  */
+@org.springframework.context.annotation.Import(com.example.tollTool.config.SecurityConfig.class)
 @WebMvcTest(VehicleManagementController.class)
 class VehicleManagementControllerTest {
+    @MockBean private com.example.tollTool.service.TollUserDetailsService userDetailsService;
+    @MockBean private com.example.tollTool.service.JwtAuthenticationService jwtAuthenticationService;
+    @MockBean private com.example.tollTool.service.SecurityLoggingService securityLoggingService;
+    @MockBean private com.example.tollTool.service.RateLimitingService rateLimitingService;
+    @MockBean private com.example.tollTool.service.SecurityAuditService securityAuditService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureRequestLogging() {
+        org.mockito.Mockito.when(securityLoggingService.setupRequestContext(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn("test-request");
+        org.mockito.Mockito.when(rateLimitingService.isGpsRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isApiRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isAuthRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isPaymentRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+    }
+
 
     @Autowired
     private MockMvc mockMvc;
@@ -235,7 +253,7 @@ class VehicleManagementControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "FLEET_MANAGER")
+    @WithMockUser(roles = "ADMIN")
     void testGetVehicleCountByStatus() throws Exception {
         when(vehicleService.getVehicleCountByStatus(VehicleStatus.ACTIVE))
                 .thenReturn(5L);
@@ -246,7 +264,7 @@ class VehicleManagementControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "FLEET_MANAGER")
+    @WithMockUser(roles = "ADMIN")
     void testGetVehicleCountByType() throws Exception {
         when(vehicleService.getVehicleCountByType(VehicleType.CAR))
                 .thenReturn(10L);

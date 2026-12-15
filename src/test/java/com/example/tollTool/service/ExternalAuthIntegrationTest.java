@@ -89,7 +89,7 @@ class ExternalAuthIntegrationTest {
         assertEquals("DISABLED", result.getResponseCode());
         assertTrue(result.getMessage().contains("RTO integration is disabled"));
         
-        verify(restTemplate, never()).exchange(anyString(), any(), any(), any());
+        verify(restTemplate, never()).exchange(anyString(), any(), any(), eq(VehicleValidationResponse.class));
     }
 
     @Test

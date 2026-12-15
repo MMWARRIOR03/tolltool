@@ -34,8 +34,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Unit tests for TollController
  */
+@org.springframework.context.annotation.Import(com.example.tollTool.config.SecurityConfig.class)
 @WebMvcTest(TollController.class)
 class TollControllerTest {
+    @MockBean private com.example.tollTool.service.TollUserDetailsService userDetailsService;
+    @MockBean private com.example.tollTool.service.JwtAuthenticationService jwtAuthenticationService;
+    @MockBean private com.example.tollTool.service.SecurityLoggingService securityLoggingService;
+    @MockBean private com.example.tollTool.service.RateLimitingService rateLimitingService;
+    @MockBean private com.example.tollTool.service.SecurityAuditService securityAuditService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureRequestLogging() {
+        org.mockito.Mockito.when(securityLoggingService.setupRequestContext(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn("test-request");
+        org.mockito.Mockito.when(rateLimitingService.isGpsRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isApiRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isAuthRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isPaymentRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+    }
+
 
     @Autowired
     private MockMvc mockMvc;
@@ -204,9 +222,9 @@ class TollControllerTest {
 
     @Test
     void testHealthCheck() throws Exception {
-        // Act & Assert - Health check currently requires authentication in test environment
+        // The toll health endpoint is public.
         mockMvc.perform(get("/api/toll/health"))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isOk());
     }
 
     @Test
@@ -223,7 +241,7 @@ class TollControllerTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-            .andExpect(status().isInternalServerError()); // Currently getting 500 due to missing service mock
+            .andExpect(status().isForbidden());
     }
 
     @Test

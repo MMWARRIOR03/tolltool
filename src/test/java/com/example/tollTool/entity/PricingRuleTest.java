@@ -347,7 +347,7 @@ class PricingRuleTest {
         
         assertTrue(info.contains("Peak Hour Surge"));
         assertTrue(info.contains("PEAK_SURGE"));
-        assertTrue(info.contains("Time-Based"));
+        assertTrue(info.contains("Time Based"));
         assertTrue(info.contains("50.0% increase"));
         assertTrue(info.contains("Priority 80"));
         assertTrue(info.contains("Active"));

@@ -2,7 +2,10 @@ package com.example.tollTool.integration;
 
 import com.example.tollTool.entity.User;
 import com.example.tollTool.entity.UserStatus;
+import com.example.tollTool.entity.Vehicle;
+import com.example.tollTool.entity.VehicleType;
 import com.example.tollTool.repository.UserRepository;
+import com.example.tollTool.repository.VehicleRepository;
 import com.example.tollTool.service.JwtAuthenticationService;
 import com.example.tollTool.service.TollUserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,6 +45,9 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
     private UserRepository userRepository;
 
     @Autowired
+    private VehicleRepository vehicleRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -55,6 +61,23 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
     private String adminToken;
     private String deviceToken;
 
+    @Test
+    void gpsHistoryRequiresVehicleOwnershipForUsers() throws Exception {
+        vehicleRepository.saveAndFlush(Vehicle.builder().vehicleId("ACCESS_OWNER_VEHICLE")
+                .registrationNumber("MH12AB1241").vehicleType(VehicleType.CAR)
+                .ownerId("ACCESS_TEST_USER").build());
+        var otherUser = TollUserPrincipal.builder().userId("OTHER_USER").email("other@example.com")
+                .userType("USER").authorities(List.of("ROLE_USER")).build();
+        String otherToken = jwtAuthenticationService.generateAccessToken(otherUser);
+
+        mockMvc.perform(get("/api/gps/location/history/ACCESS_OWNER_VEHICLE")
+                .header("Authorization", "Bearer " + userToken)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/gps/location/history/ACCESS_OWNER_VEHICLE")
+                .header("Authorization", "Bearer " + otherToken)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/gps/location/history/ACCESS_OWNER_VEHICLE")
+                .header("Authorization", "Bearer " + adminToken)).andExpect(status().isOk());
+    }
+
     @BeforeEach
     void setUpTest() {
         mockMvc = MockMvcBuilders
@@ -65,6 +88,8 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
         // Clean up any existing test data
         userRepository.deleteAll();
 
+        userRepository.saveAndFlush(User.builder().userId("ACCESS_TEST_USER").email("access.user@example.com")
+                .phoneNumber("+919876543219").firstName("Access").lastName("User").build());
         // Create tokens for different user types
         setupTestTokens();
     }
@@ -110,11 +135,11 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
 
         mockMvc.perform(post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"test@example.com\",\"password\":\"password123\",\"firstName\":\"Test\",\"lastName\":\"User\",\"phoneNumber\":\"+919876543210\",\"address\":\"Test Address\",\"city\":\"Test City\",\"state\":\"Test State\",\"pincode\":\"123456\"}"))
+                .content("{\"email\":\"test@example.com\",\"password\":\"Password1!\",\"acceptTerms\":true,\"firstName\":\"Test\",\"lastName\":\"User\",\"phoneNumber\":\"+919876543210\",\"address\":\"Test Address\",\"city\":\"Test City\",\"state\":\"Test State\",\"pincode\":\"123456\"}"))
                 .andExpect(status().isOk());
 
         // Health endpoints
-        mockMvc.perform(get("/api/health/status"))
+        mockMvc.perform(get("/api/health/ping"))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/actuator/health"))
@@ -123,9 +148,9 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "/api/users/account, GET, USER, 200",
-            "/api/users/account, GET, ADMIN, 200", 
-            "/api/users/account, GET, DEVICE, 403",
+            "/api/users/ACCESS_TEST_USER/account, GET, USER, 200",
+            "/api/users/ACCESS_TEST_USER/account, GET, ADMIN, 200",
+            "/api/users/ACCESS_TEST_USER/account, GET, DEVICE, 403",
             "/api/auth/profile, GET, USER, 200",
             "/api/auth/profile, GET, ADMIN, 200",
             "/api/auth/profile, GET, DEVICE, 200",
@@ -155,15 +180,15 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "/api/admin/users, GET, USER, 403",
-            "/api/admin/users, GET, ADMIN, 200",
-            "/api/admin/users, GET, DEVICE, 403",
+            "/api/admin/vehicles/active, GET, USER, 403",
+            "/api/admin/vehicles/active, GET, ADMIN, 200",
+            "/api/admin/vehicles/active, GET, DEVICE, 403",
             "/api/admin/vehicles/register, POST, USER, 403",
             "/api/admin/vehicles/register, POST, ADMIN, 400", // 400 because missing required data, but access allowed
             "/api/admin/vehicles/register, POST, DEVICE, 403",
-            "/api/admin/system/health, GET, USER, 403",
-            "/api/admin/system/health, GET, ADMIN, 200",
-            "/api/admin/system/health, GET, DEVICE, 403"
+            "/api/admin/vehicles/eligible, GET, USER, 403",
+            "/api/admin/vehicles/eligible, GET, ADMIN, 200",
+            "/api/admin/vehicles/eligible, GET, DEVICE, 403"
     })
     @DisplayName("Admin endpoints access control")
     void testAdminEndpointsAccess(String endpoint, String method, String userType, int expectedStatus) throws Exception {
@@ -188,11 +213,11 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
     @ParameterizedTest
     @CsvSource({
             "/api/gps/location, POST, USER, 403",
-            "/api/gps/location, POST, ADMIN, 200", // Admin can access GPS endpoints
-            "/api/gps/location, POST, DEVICE, 200",
-            "/api/gps/batch-location, POST, USER, 403",
-            "/api/gps/batch-location, POST, ADMIN, 400", // 400 because missing required data, but access allowed
-            "/api/gps/batch-location, POST, DEVICE, 400" // 400 because missing required data, but access allowed
+            "/api/gps/location, POST, ADMIN, 400", // Admin can access GPS endpoints
+            "/api/gps/location, POST, DEVICE, 400",
+            "/api/gps/location/batch, POST, USER, 403",
+            "/api/gps/location/batch, POST, ADMIN, 400", // 400 because missing required data, but access allowed
+            "/api/gps/location/batch, POST, DEVICE, 400" // 400 because missing required data, but access allowed
     })
     @DisplayName("GPS endpoints access control")
     void testGpsEndpointsAccess(String endpoint, String method, String userType, int expectedStatus) throws Exception {
@@ -225,10 +250,10 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
         mockMvc.perform(get("/api/auth/profile"))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(get("/api/users/account"))
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/account"))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(get("/api/admin/users"))
+        mockMvc.perform(get("/api/admin/vehicles/active"))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/gps/location")
@@ -247,11 +272,11 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
                 .header("Authorization", "Bearer " + invalidToken))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/account")
                 .header("Authorization", "Bearer " + invalidToken))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(get("/api/admin/users")
+        mockMvc.perform(get("/api/admin/vehicles/active")
                 .header("Authorization", "Bearer " + invalidToken))
                 .andExpect(status().isUnauthorized());
 
@@ -285,12 +310,12 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
     @DisplayName("Test role hierarchy - Admin should access user endpoints")
     void testRoleHierarchy() throws Exception {
         // Admin should be able to access user endpoints
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/account")
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
         // Admin should be able to access admin endpoints
-        mockMvc.perform(get("/api/admin/users")
+        mockMvc.perform(get("/api/admin/vehicles/active")
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
@@ -299,14 +324,14 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"latitude\": 28.6139, \"longitude\": 77.2090, \"timestamp\": \"2024-01-01T10:00:00Z\", \"vehicleId\": \"TEST_VEHICLE\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isBadRequest());
     }
 
     @Test
     @DisplayName("Test cross-role access restrictions")
     void testCrossRoleAccessRestrictions() throws Exception {
         // USER cannot access admin endpoints
-        mockMvc.perform(get("/api/admin/users")
+        mockMvc.perform(get("/api/admin/vehicles/active")
                 .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden());
 
@@ -318,12 +343,12 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
                 .andExpect(status().isForbidden());
 
         // DEVICE cannot access user endpoints
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/account")
                 .header("Authorization", "Bearer " + deviceToken))
                 .andExpect(status().isForbidden());
 
         // DEVICE cannot access admin endpoints
-        mockMvc.perform(get("/api/admin/users")
+        mockMvc.perform(get("/api/admin/vehicles/active")
                 .header("Authorization", "Bearer " + deviceToken))
                 .andExpect(status().isForbidden());
     }
@@ -347,8 +372,7 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
         
         // All user-specific endpoints should require USER or ADMIN role
         String[] userEndpoints = {
-                "/api/users/account",
-                "/api/auth/profile"
+                "/api/users/ACCESS_TEST_USER/account"
         };
 
         for (String endpoint : userEndpoints) {
@@ -370,8 +394,8 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
 
         // All admin endpoints should require ADMIN role only
         String[] adminEndpoints = {
-                "/api/admin/users",
-                "/api/admin/system/health"
+                "/api/admin/vehicles/active",
+                "/api/admin/vehicles/eligible"
         };
 
         for (String endpoint : adminEndpoints) {

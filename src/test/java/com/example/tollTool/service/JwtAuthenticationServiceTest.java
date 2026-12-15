@@ -7,6 +7,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Unit tests for JwtAuthenticationService.
@@ -24,7 +25,8 @@ class JwtAuthenticationServiceTest {
             "testSecretKeyForJWTTokenGenerationThatIsLongEnough123456789",
             86400000L, // 24 hours
             604800000L, // 7 days
-            "test-toll-system"
+            "test-toll-system",
+            mock(SecurityMetricsService.class)
         );
 
         // Create test user principal
@@ -194,7 +196,8 @@ class JwtAuthenticationServiceTest {
             "testSecretKeyForJWTTokenGenerationThatIsLongEnough123456789",
             1L, // 1 millisecond
             604800000L,
-            "test-toll-system"
+            "test-toll-system",
+            mock(SecurityMetricsService.class)
         );
 
         String token = shortExpiryService.generateAccessToken(testUserPrincipal);

@@ -46,7 +46,7 @@ class LocationDataCacheServiceTest {
 
     @BeforeEach
     void setUp() {
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         cacheService = new LocationDataCacheService(redisTemplate, tollZoneRepository, objectMapper);
     }
 

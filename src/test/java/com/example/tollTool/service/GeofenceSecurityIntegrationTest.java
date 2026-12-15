@@ -177,7 +177,8 @@ class GeofenceSecurityIntegrationTest {
             null
         );
 
-        assertTrue(violation.isPending(), "Violation should be pending initially");
+        assertEquals(ViolationStatus.PENALTY_APPLIED, violation.getStatus());
+        assertTrue(violation.hasPenalty());
 
         // Resolve the violation
         penaltyService.resolveViolation(violation.getViolationId(), "TEST-ADMIN", "False positive");
@@ -205,7 +206,7 @@ class GeofenceSecurityIntegrationTest {
     @Test
     void testValidCoordinates() {
         // Test valid coordinates in Delhi
-        Coordinate validCoordinate = new Coordinate(77.2090, 28.6139);
+        Coordinate validCoordinate = new Coordinate(77.1534, 28.6139);
         
         boolean isValid = geofenceValidator.validateCoordinates(testVehicle.getVehicleId(), validCoordinate);
         

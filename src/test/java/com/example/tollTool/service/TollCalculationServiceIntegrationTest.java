@@ -260,6 +260,7 @@ class TollCalculationServiceIntegrationTest {
         // Arrange - add fraud indicators to route segment
         testRouteSegment.addFraudFlag("SPEED_ANOMALY");
         testRouteSegment.setMaxSpeed(BigDecimal.valueOf(250.0)); // Impossible speed
+        testRouteSegment.setAverageSpeed(BigDecimal.valueOf(250.0)); // Push fraud score above warning threshold
         testRouteSegment.setDataQualityScore(BigDecimal.valueOf(0.3)); // Poor quality
         routeSegmentRepository.save(testRouteSegment);
 

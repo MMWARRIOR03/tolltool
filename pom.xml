@@ -150,7 +150,7 @@
 		<dependency>
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-			<version>2.2.0</version>
+			<version>2.8.15</version>
 		</dependency>
 
 		<!-- HTTP Client for Payment Gateway Integration -->
@@ -246,5 +246,69 @@
 			</plugin>
 		</plugins>
 	</build>
+
+	<!-- A small, infrastructure-free baseline while the full test suite is repaired. -->
+	<profiles>
+		<profile>
+			<id>integration-infrastructure</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-compiler-plugin</artifactId>
+						<configuration><testIncludes><testInclude>**/integration/InfrastructureSmokeTest.java</testInclude><testInclude>**/repository/TollZoneRepositoryTest.java</testInclude><testInclude>**/repository/TollTransactionRepositoryTest.java</testInclude><testInclude>**/integration/DatabaseIntegrationTest.java</testInclude><testInclude>**/integration/MessageQueueIntegrationTest.java</testInclude><testInclude>**/integration/BaseIntegrationTest.java</testInclude><testInclude>**/integration/TollCollectionWorkflowIntegrationTest.java</testInclude></testIncludes></configuration>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration><includes><include>**/integration/InfrastructureSmokeTest.java</include><include>**/repository/TollZoneRepositoryTest.java</include><include>**/repository/TollTransactionRepositoryTest.java</include><include>**/integration/DatabaseIntegrationTest.java</include><include>**/integration/MessageQueueIntegrationTest.java</include></includes></configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<profile>
+			<id>baseline-unit</id>
+			<build>
+				<testResources>
+					<testResource><directory>src/test/resources</directory></testResource>
+					<testResource><directory>src/test/baseline-resources</directory></testResource>
+				</testResources>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-compiler-plugin</artifactId>
+						<configuration>
+							<testIncludes>
+								<testInclude>**/entity/*Test.java</testInclude>
+								<testInclude>**/service/GPSValidationServiceTest.java</testInclude>
+								<testInclude>**/service/PaymentServiceTest.java</testInclude>
+								<testInclude>**/service/TollCalculationServiceTest.java</testInclude>
+								<testInclude>**/service/FraudDetectionServiceTest.java</testInclude>
+								<testInclude>**/service/JwtAuthenticationServiceTest.java</testInclude>
+								<testInclude>**/service/MessageProducerTest.java</testInclude>
+								<testInclude>**/service/ExternalAuthIntegrationTest.java</testInclude>
+							</testIncludes>
+						</configuration>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration>
+							<includes>
+								<include>**/entity/*Test.java</include>
+								<include>**/service/GPSValidationServiceTest.java</include>
+								<include>**/service/PaymentServiceTest.java</include>
+								<include>**/service/TollCalculationServiceTest.java</include>
+								<include>**/service/FraudDetectionServiceTest.java</include>
+								<include>**/service/JwtAuthenticationServiceTest.java</include>
+								<include>**/service/MessageProducerTest.java</include>
+								<include>**/service/ExternalAuthIntegrationTest.java</include>
+							</includes>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

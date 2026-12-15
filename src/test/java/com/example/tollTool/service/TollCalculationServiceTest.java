@@ -51,6 +51,9 @@ class TollCalculationServiceTest {
     @Mock
     private DynamicPricingService dynamicPricingService;
 
+    @Mock
+    private MetricsService metricsService;
+
     @InjectMocks
     private TollCalculationService tollCalculationService;
 

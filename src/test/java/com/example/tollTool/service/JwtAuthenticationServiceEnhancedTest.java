@@ -8,6 +8,7 @@ import org.springframework.test.context.ActiveProfiles;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Test class for enhanced JWT authentication service functionality.
@@ -24,7 +25,8 @@ class JwtAuthenticationServiceEnhancedTest {
                 "testSecretKeyForJwtTokenGenerationThatIsLongEnough",
                 3600000L, // 1 hour
                 604800000L, // 7 days
-                "test-issuer"
+                "test-issuer",
+            mock(SecurityMetricsService.class)
         );
     }
 

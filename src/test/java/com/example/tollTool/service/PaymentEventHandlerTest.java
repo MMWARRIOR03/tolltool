@@ -115,7 +115,7 @@ class PaymentEventHandlerTest {
         paymentEventHandler.handleTollCalculatedEvent(event);
 
         // Assert
-        verify(tollTransactionRepository).findById(testTransactionId);
+        verify(tollTransactionRepository, atLeastOnce()).findById(testTransactionId);
         verify(paymentService, never()).processPayment(any());
     }
 

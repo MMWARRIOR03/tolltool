@@ -24,6 +24,8 @@ public interface VehicleRepository extends JpaRepository<Vehicle, String> {
      */
     Optional<Vehicle> findByRegistrationNumber(String registrationNumber);
 
+    boolean existsByVehicleIdAndOwnerId(String vehicleId, String ownerId);
+
     /**
      * Find all vehicles by owner ID
      */

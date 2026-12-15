@@ -4,9 +4,11 @@ import com.example.tollTool.dto.LocationUpdateRequest;
 import com.example.tollTool.dto.LocationUpdateResponse;
 import com.example.tollTool.dto.VehicleRegistrationRequest;
 import com.example.tollTool.dto.VehicleResponse;
+import com.example.tollTool.entity.VehicleType;
 import com.example.tollTool.integration.BaseIntegrationTest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -15,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.annotation.DirtiesContext;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +49,11 @@ class SystemScalabilityTest extends BaseIntegrationTest {
     void setUp() {
         baseUrl = "http://localhost:" + port;
         executorService = Executors.newFixedThreadPool(50);
+    }
+
+    @AfterEach
+    void shutDownExecutor() {
+        executorService.shutdownNow();
     }
 
     @Test
@@ -142,9 +150,8 @@ class SystemScalabilityTest extends BaseIntegrationTest {
                 try {
                     VehicleRegistrationRequest request = VehicleRegistrationRequest.builder()
                             .registrationNumber("SCALE_TEST_" + String.format("%04d", vehicleIndex))
-                            .vehicleType("CAR")
+                            .vehicleType(VehicleType.CAR)
                             .ownerId("SCALE_OWNER_" + (vehicleIndex / 10))
-                            .deviceId("ESP32_SCALE_" + String.format("%04d", vehicleIndex))
                             .build();
 
                     ResponseEntity<VehicleResponse> response = restTemplate.postForEntity(
@@ -189,6 +196,8 @@ class SystemScalabilityTest extends BaseIntegrationTest {
         int updatesPerVehicle = 100; // More updates per vehicle to create memory pressure
 
         List<String> vehicleIds = registerVehiclesInParallel(numberOfVehicles);
+
+        assertEquals(numberOfVehicles, vehicleIds.size(), "Vehicle registration must succeed before the load test");
 
         // Monitor memory usage
         Runtime runtime = Runtime.getRuntime();
@@ -324,7 +333,7 @@ class SystemScalabilityTest extends BaseIntegrationTest {
         // System should recover and handle normal requests
         assertEquals(HttpStatus.OK, recoveryResponse.getStatusCode());
         assertNotNull(recoveryResponse.getBody());
-        assertTrue(recoveryResponse.getBody().isProcessed());
+        assertEquals("SUCCESS", recoveryResponse.getBody().getStatus());
 
         System.out.println("System Recovery Test: System recovered successfully after overload");
     }
@@ -355,9 +364,8 @@ class SystemScalabilityTest extends BaseIntegrationTest {
         try {
             VehicleRegistrationRequest request = VehicleRegistrationRequest.builder()
                     .registrationNumber(vehiclePrefix + "_REG")
-                    .vehicleType("CAR")
+                    .vehicleType(VehicleType.CAR)
                     .ownerId(vehiclePrefix + "_OWNER")
-                    .deviceId("ESP32_" + vehiclePrefix)
                     .build();
 
             ResponseEntity<VehicleResponse> response = restTemplate.postForEntity(
@@ -382,13 +390,13 @@ class SystemScalabilityTest extends BaseIntegrationTest {
 
         return LocationUpdateRequest.builder()
                 .vehicleId(vehicleId)
-                .latitude(baseLat)
-                .longitude(baseLng)
-                .altitude(920.0 + sequenceNumber)
-                .speed(60.0 + (sequenceNumber % 40))
-                .heading(45.0 + (sequenceNumber % 360))
+                .latitude(BigDecimal.valueOf(baseLat))
+                .longitude(BigDecimal.valueOf(baseLng))
+                .altitude(BigDecimal.valueOf(920.0 + sequenceNumber))
+                .speed(BigDecimal.valueOf(60.0 + (sequenceNumber % 40)))
+                .heading(BigDecimal.valueOf(45.0 + (sequenceNumber % 360)))
                 .satellites(8 + (sequenceNumber % 4))
-                .accuracy(3.0 + (sequenceNumber % 5))
+                .accuracy(BigDecimal.valueOf(3.0 + (sequenceNumber % 5)))
                 .timestamp(LocalDateTime.now().plusSeconds(sequenceNumber))
                 .build();
     }

@@ -1,191 +1,80 @@
-# GPS-Based Dynamic Toll Collection System
+# GPS-based toll system
 
-A modern, real-time toll collection system that uses GPS tracking to calculate distance-based tolls without traditional toll booths. The system supports dynamic pricing, fraud detection, and seamless payment processing.
-
-## Features
-
-- **Real-time GPS Tracking**: Continuous vehicle tracking with ESP32 + GPS modules
-- **Dynamic Pricing**: Traffic, time, and weather-based toll adjustments
-- **Fraud Detection**: Advanced algorithms to detect GPS spoofing and route manipulation
-- **Event-Driven Architecture**: RabbitMQ-based messaging for scalable processing
-- **Real-time Dashboard**: WebSocket-enabled admin dashboard for monitoring
-- **Mobile App Support**: REST APIs for mobile applications
-- **Spatial Data Support**: PostGIS integration for geofencing and route calculations
-
-## Technology Stack
-
-- **Backend**: Spring Boot 3.5.6, Java 17
-- **Database**: PostgreSQL with PostGIS extension
-- **Cache**: Redis for high-performance data access
-- **Message Queue**: RabbitMQ for event-driven communication
-- **Security**: Spring Security with JWT authentication
-- **Monitoring**: Micrometer with Prometheus integration
+A Spring Boot prototype for GPS-based toll calculation, vehicle management and payment processing. The core automated toll-to-payment flow and several integrations are unfinished; see [the project backlog](docs/backlog.md) and [baseline](docs/baseline.md) before using it beyond local development.
 
 ## Prerequisites
 
-- Java 17 or higher
-- Maven 3.6+
-- Docker and Docker Compose
-- Git
+- Java 17 and Maven 3.9 (or the Maven wrapper, which may need network access on first use).
+- Docker and Docker Compose with a running Docker daemon for PostgreSQL/PostGIS, Redis and RabbitMQ.
 
-## Quick Start
+## Local setup
 
-### 1. Clone the Repository
+The following uses the **base configuration**, with no Spring profile explicitly enabled. It is a local development setup, not a production deployment. Startup has been checked against a local database; known schema and integration-test issues are recorded in the baseline.
 
 ```bash
-git clone <repository-url>
-cd gps-toll-system
-```
+# Start the dependencies defined in the root compose file.
+docker compose up -d postgres redis rabbitmq
+docker compose ps
 
-### 2. Start Infrastructure Services
+# Build the application without compiling the currently broken test sources.
+mvn -Dmaven.test.skip=true package
 
-```bash
-# Start PostgreSQL, Redis, and RabbitMQ
-docker-compose up -d postgres redis rabbitmq
-
-# Wait for services to be healthy
-docker-compose ps
-```
-
-### 3. Build and Run the Application
-
-```bash
-# Build the application
-mvn clean compile
-
-# Run the application
+# Run with the base configuration.
 mvn spring-boot:run
 ```
 
-### 4. Verify Setup
+The base configuration connects to PostgreSQL at `localhost:5433`, Redis at `localhost:6379`, and RabbitMQ at `localhost:5672`. The application listens on port `8080`. Check `http://localhost:8080/actuator/health` after startup. RabbitMQ's local management UI is at `http://localhost:15672` (the Compose development credentials are `guest` / `guest`).
 
-- **Application**: http://localhost:8080/actuator/health
-- **RabbitMQ Management**: http://localhost:15672 (guest/guest)
-- **Database**: Connect to localhost:5432 with toll_user/toll_password
+The root Compose file mounts `./init-scripts`, which enables PostGIS when a new database volume is first initialized. Existing volumes do not rerun initialization scripts; if PostGIS is missing, run `docker compose exec -T postgres psql -U toll_user -d toll_system -c "CREATE EXTENSION IF NOT EXISTS postgis;"`. The local Compose file does not mount `database/init-scripts`. The base application configuration disables Flyway and sets Hibernate `ddl-auto=update`; it does **not** automatically create the schema using Flyway. Do not point this configuration at a valuable database. Named Docker volumes persist after containers stop.
 
-## Development Setup
+### Profiles
 
-### Database Setup
+- **Base (no profile):** local service addresses above; Flyway disabled; Hibernate `update`.
+- **`dev`:** Flyway disabled and Hibernate `create-drop`, which can delete schema data. The profile-specific file also declares `spring.profiles.active`; verify profile startup before relying on it.
+- **`docker` and `production`:** Flyway enabled and Hibernate `validate`; configuration uses environment variables. Migration consistency and startup remain to be verified.
+- **`staging`:** Hibernate `validate` and environment-provided JWT secret; see its configuration for overrides.
 
-The application uses Flyway for database migrations. The schema will be automatically created when the application starts.
+See `src/main/resources/application*.properties` for the full configuration. The base and development settings contain local-only secrets and verbose logging; do not use them as production defaults.
 
-Sample data includes:
-- Test toll zones (Mumbai-Pune, Delhi-Gurgaon expressways)
-- Pricing rules for peak hours and traffic conditions
-- Sample vehicles and user accounts
-
-### Configuration
-
-Key configuration properties in `application.properties`:
-
-```properties
-# Database
-spring.datasource.url=jdbc:postgresql://localhost:5432/toll_system
-spring.datasource.username=toll_user
-spring.datasource.password=toll_password
-
-# Redis
-spring.data.redis.host=localhost
-spring.data.redis.port=6379
-
-# RabbitMQ
-spring.rabbitmq.host=localhost
-spring.rabbitmq.port=5672
-
-# GPS Processing
-app.gps.accuracy-threshold=10.0
-app.gps.max-speed-threshold=200.0
-app.gps.teleportation-threshold=50.0
-
-# Security
-app.jwt.secret=mySecretKey123456789012345678901234567890
-app.jwt.expiration=86400000
-```
-
-### Message Queues
-
-The system uses several RabbitMQ exchanges and queues:
-
-- **toll.system.exchange**: Main exchange for GPS and toll events
-- **fraud.detection.exchange**: Fraud detection events
-- **payment.exchange**: Payment processing events
-- **notification.exchange**: User notifications
-
-### API Endpoints
-
-Key API endpoints:
-
-- `POST /api/gps/location` - GPS location updates from vehicles
-- `GET /api/toll/calculate` - Calculate toll for a route
-- `POST /api/payment/process` - Process toll payments
-- `GET /api/dashboard/vehicles` - Real-time vehicle tracking
-- `GET /api/reports/transactions` - Transaction reports
-
-## Testing
+## Tests and build
 
 ```bash
-# Run unit tests
-mvn test
-
-# Run integration tests with TestContainers
-mvn verify
-
-# Run specific test class
-mvn test -Dtest=GPSProcessingServiceTest
+mvn clean test -Pbaseline-unit         # 177 infrastructure-free entity and selected service tests
+mvn clean test -Pintegration-infrastructure -Dapi.version=1.44  # Docker-backed infrastructure and repository tests
+mvn clean test -Pintegration-infrastructure -Dapi.version=1.44 -Dtest=TollCollectionWorkflowIntegrationTest  # known failing acceptance check
+mvn clean test                         # full suite; includes known failing acceptance and performance tests
+mvn -Dmaven.test.skip=true package      # package main code, without compiling or running tests
 ```
 
-## Monitoring
+The `baseline-unit` profile is a deliberately limited selection, not the full unit suite. It uses Mockito’s subclass mock maker for this profile only, so it cannot mock final classes or methods. Use `clean` when switching profiles to remove stale test classes. The full test sources now compile. The full suite still contains failing tests, including an acceptance test showing that a completed trip does not automatically create a toll transaction. Performance tests also need updated authentication and request fixtures. The infrastructure profile starts disposable PostGIS, Redis and RabbitMQ containers and runs repository and broker-routing tests; on macOS, set `DOCKER_HOST` to your Docker Desktop socket if Testcontainers cannot find it. Some other tests use Spring contexts or Testcontainers and need external services or Docker; test names alone do not reliably distinguish unit from integration tests. See [the baseline](docs/baseline.md) for the observed failures and requirements. `mvn verify` is not currently a separately configured integration-test suite.
 
-### Health Checks
+### Full functional test dependencies
 
-- Application health: http://localhost:8080/actuator/health
-- Metrics: http://localhost:8080/actuator/metrics
-- Prometheus metrics: http://localhost:8080/actuator/prometheus
-
-### Optional Monitoring Stack
-
-Start Prometheus and Grafana for advanced monitoring:
+Some existing functional tests delete database records. Use the isolated test services, not the development database, for the broad run:
 
 ```bash
-docker-compose --profile monitoring up -d
+docker compose -p toll-test -f docker-compose.test.yml up -d
+mvn clean test -Dapi.version=1.44 '-Dtest=*,!SystemScalabilityTest' \
+  -Dspring.datasource.url=jdbc:postgresql://localhost:55433/toll_test \
+  -Dspring.datasource.username=toll_test -Dspring.datasource.password=toll_test \
+  -Dspring.data.redis.port=56379 -Dspring.rabbitmq.port=55672 \
+  -Dspring.flyway.enabled=false -Dspring.jpa.hibernate.ddl-auto=update
+# Remove only the isolated test containers and their disposable volumes:
+docker compose -p toll-test -f docker-compose.test.yml down -v
 ```
 
-- Prometheus: http://localhost:9090
-- Grafana: http://localhost:3000 (admin/admin)
+Wait for the services to initialize before running Maven. This run excludes the currently broken load test, disables migrations and is expected to report the known functional failures; it is not a production-readiness check. Testcontainers also starts separate disposable containers for some tests.
 
-## Architecture
+## API
 
-The system follows a microservices-inspired architecture with clear separation of concerns:
+The checked-in [OpenAPI specification](openapi-spec.yaml) is outdated: its seven versioned paths do not match the application’s generated paths. Use `http://localhost:8080/v3/api-docs` for the generated document while the app is running; review it before relying on individual contracts. Examples of controller mappings include:
 
-```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   ESP32 + GPS   │───▶│   API Gateway   │───▶│  Core Services  │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-                                                       │
-                       ┌─────────────────┐    ┌─────────────────┐
-                       │   Message Bus   │◀───│  Event Handlers │
-                       │   (RabbitMQ)    │    └─────────────────┘
-                       └─────────────────┘
-                                │
-                       ┌─────────────────┐    ┌─────────────────┐
-                       │   Data Layer    │    │   Cache Layer   │
-                       │  (PostgreSQL)   │    │    (Redis)      │
-                       └─────────────────┘    └─────────────────┘
-```
+- `POST /api/gps/location` — submit a location update.
+- `POST /api/toll/calculate` — request toll calculation.
+- `POST /api/payments/process/{transactionId}` — request payment processing.
 
-## Contributing
+Authorization and request bodies are defined in the controllers and security configuration. Payment outcomes and other integrations currently include simulations.
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests for new functionality
-5. Run the test suite
-6. Submit a pull request
+## Deployment files
 
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Support
-
-For questions and support, please open an issue in the GitHub repository.
+The root `docker-compose.yml` describes local dependencies. The root `docker-compose.prod.yml`, `docker-compose.production.yml`, and `infrastructure/docker/docker-compose.prod.yml` are separate deployment candidates with different Dockerfiles and settings; none has been validated as the canonical deployment. Kubernetes manifests likewise exist in both `k8s/` and `infrastructure/kubernetes/`. The GitHub Actions file under `infrastructure/ci-cd/` is not in GitHub's workflow discovery directory. See [the baseline](docs/baseline.md) before selecting or consolidating these files.

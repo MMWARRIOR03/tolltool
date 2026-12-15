@@ -149,7 +149,7 @@ public class PerformanceMonitoringService {
         Timer.Sample sample = metricsService.startDatabaseQueryTimer();
         
         try (PreparedStatement stmt = connection.prepareStatement(
-                "SELECT COUNT(*), COUNT(CASE WHEN status = 'RESOLVED' THEN 1 END) " +
+                "SELECT COUNT(*), COUNT(CASE WHEN resolved = true THEN 1 END) " +
                 "FROM fraud_alerts WHERE created_at > NOW() - INTERVAL '24 hours'")) {
             
             ResultSet rs = stmt.executeQuery();

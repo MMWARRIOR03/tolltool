@@ -172,6 +172,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGenericException(
             Exception ex, WebRequest request) {
+        if (ex instanceof org.springframework.web.ErrorResponse webError) {
+            var status = webError.getStatusCode();
+            ErrorResponse response = ErrorResponse.builder()
+                    .timestamp(LocalDateTime.now())
+                    .status(status.value())
+                    .error(webError.getBody().getTitle())
+                    .message(webError.getBody().getDetail())
+                    .path(request.getDescription(false).replace("uri=", ""))
+                    .build();
+            log.warn("HTTP error on {}: {}", request.getDescription(false), ex.getMessage());
+            return ResponseEntity.status(status).body(response);
+        }
         
         ErrorResponse errorResponse = ErrorResponse.builder()
                 .timestamp(LocalDateTime.now())

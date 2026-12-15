@@ -31,7 +31,7 @@ class RateLimitingServiceTest {
 
     @BeforeEach
     void setUp() {
-        when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+        lenient().when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
         rateLimitingService = new RateLimitingService(redisTemplate);
     }
 

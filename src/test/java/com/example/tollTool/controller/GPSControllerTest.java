@@ -33,8 +33,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Unit tests for GPSController REST endpoints.
  * Tests GPS data ingestion API functionality and validation.
  */
+@org.springframework.context.annotation.Import(com.example.tollTool.config.SecurityConfig.class)
 @WebMvcTest(GPSController.class)
 class GPSControllerTest {
+    @MockBean private com.example.tollTool.service.TollUserDetailsService userDetailsService;
+    @MockBean private com.example.tollTool.service.JwtAuthenticationService jwtAuthenticationService;
+    @MockBean private com.example.tollTool.service.SecurityLoggingService securityLoggingService;
+    @MockBean private com.example.tollTool.service.RateLimitingService rateLimitingService;
+    @MockBean private com.example.tollTool.service.SecurityAuditService securityAuditService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureRequestLogging() {
+        org.mockito.Mockito.when(securityLoggingService.setupRequestContext(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn("test-request");
+        org.mockito.Mockito.when(rateLimitingService.isGpsRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isApiRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isAuthRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isPaymentRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+    }
+
 
     @Autowired
     private MockMvc mockMvc;
@@ -45,7 +63,7 @@ class GPSControllerTest {
     @MockBean
     private GPSProcessingService gpsProcessingService;
 
-    @MockBean
+    @MockBean(name = "vehicleRepository")
     private VehicleRepository vehicleRepository;
 
     private LocationUpdateRequest validLocationRequest;
@@ -79,6 +97,7 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_Success() throws Exception {
         // Mock successful processing
         LocationUpdateResponse successResponse = LocationUpdateResponse.success(
@@ -98,6 +117,7 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_ValidationError() throws Exception {
         // Create invalid request (latitude out of bounds)
         LocationUpdateRequest invalidRequest = LocationUpdateRequest.builder()
@@ -115,6 +135,7 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_MissingRequiredFields() throws Exception {
         // Create request with missing required fields
         LocationUpdateRequest incompleteRequest = LocationUpdateRequest.builder()
@@ -129,6 +150,7 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_WithDeviceToken() throws Exception {
         LocationUpdateResponse successResponse = LocationUpdateResponse.success(
                 UUID.randomUUID(), "TEST_VEHICLE_001", null);
@@ -153,11 +175,30 @@ class GPSControllerTest {
     }
 
     @Test
-    @WithMockUser(roles = "USER")
     void testGetLocationHistory_AsUser() throws Exception {
+        var principal = com.example.tollTool.service.TollUserPrincipal.builder()
+                .userId("OWNER_001").userType("USER").authorities(java.util.List.of("ROLE_USER")).build();
+        when(vehicleRepository.existsByVehicleIdAndOwnerId("TEST_VEHICLE_001", "OWNER_001")).thenReturn(true);
         mockMvc.perform(get("/api/gps/location/history/TEST_VEHICLE_001")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(principal))
                 .param("limit", "10"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void testGetLocationHistory_AnotherUsersVehicleIsForbidden() throws Exception {
+        var principal = com.example.tollTool.service.TollUserPrincipal.builder()
+                .userId("OTHER_OWNER").userType("USER").authorities(java.util.List.of("ROLE_USER")).build();
+        mockMvc.perform(get("/api/gps/location/history/TEST_VEHICLE_001")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(principal)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void testGetLocationHistory_UnknownPrincipalTypeIsForbidden() throws Exception {
+        mockMvc.perform(get("/api/gps/location/history/TEST_VEHICLE_001"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -195,6 +236,7 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_InvalidLatitude() throws Exception {
         LocationUpdateRequest invalidRequest = LocationUpdateRequest.builder()
                 .vehicleId("TEST_VEHICLE_001")
@@ -211,6 +253,7 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_InvalidLongitude() throws Exception {
         LocationUpdateRequest invalidRequest = LocationUpdateRequest.builder()
                 .vehicleId("TEST_VEHICLE_001")
@@ -227,6 +270,7 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_FutureTimestamp() throws Exception {
         LocationUpdateRequest invalidRequest = LocationUpdateRequest.builder()
                 .vehicleId("TEST_VEHICLE_001")

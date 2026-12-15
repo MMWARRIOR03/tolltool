@@ -4,6 +4,12 @@ import com.example.tollTool.dto.AuthenticationRequest;
 import com.example.tollTool.dto.DeviceRegistrationRequest;
 import com.example.tollTool.dto.UserRegistrationRequest;
 import com.example.tollTool.entity.User;
+import com.example.tollTool.entity.Vehicle;
+import com.example.tollTool.entity.VehicleType;
+import com.example.tollTool.repository.VehicleRepository;
+import com.example.tollTool.dto.LocationUpdateRequest;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import com.example.tollTool.entity.UserStatus;
 import com.example.tollTool.repository.UserRepository;
 import com.example.tollTool.service.JwtAuthenticationService;
@@ -46,6 +52,9 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
     private UserRepository userRepository;
 
     @Autowired
+    private VehicleRepository vehicleRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -76,7 +85,8 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .phoneNumber("+919876543210")
                 .firstName("Flow")
                 .lastName("User")
-                .password("password123")
+                .password("Password1!")
+                .acceptTerms(true)
                 .address("123 Test Street")
                 .city("Test City")
                 .state("Test State")
@@ -94,6 +104,7 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
 
         JsonNode registrationResponse = objectMapper.readTree(registrationResult.getResponse().getContentAsString());
         String registrationToken = registrationResponse.get("accessToken").asText();
+        String userId = registrationResponse.get("userId").asText();
 
         // 2. Use token to access user endpoints
         mockMvc.perform(get("/api/auth/profile")
@@ -103,7 +114,7 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.userType").value("USER"));
 
         // 3. Test user endpoint access
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/{userId}/account", userId)
                 .header("Authorization", "Bearer " + registrationToken))
                 .andExpect(status().isOk());
 
@@ -115,7 +126,7 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
         // 5. Login with same credentials
         AuthenticationRequest loginRequest = AuthenticationRequest.builder()
                 .emailOrUsername("user.flow@example.com")
-                .password("password123")
+                .password("Password1!")
                 .build();
 
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
@@ -156,7 +167,6 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .status(UserStatus.ACTIVE)
                 .emailVerified(true)
                 .phoneVerified(true)
-                .userType("ADMIN")
                 .build();
         userRepository.save(adminUser);
 
@@ -178,12 +188,12 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
         String adminToken = loginResponse.get("accessToken").asText();
 
         // 3. Test admin can access admin endpoints
-        mockMvc.perform(get("/api/admin/users")
+        mockMvc.perform(get("/api/admin/vehicles/active")
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
         // 4. Test admin can also access user endpoints (role hierarchy)
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/{userId}/account", "ADMIN_FLOW_001")
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
@@ -195,7 +205,7 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.userType").value("ADMIN"));
 
         // 6. Test admin-specific functionality
-        mockMvc.perform(get("/api/admin/system/health")
+        mockMvc.perform(get("/api/health/status")
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
     }
@@ -203,6 +213,10 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
     @Test
     @DisplayName("Complete DEVICE authentication flow")
     void testCompleteDeviceAuthenticationFlow() throws Exception {
+        vehicleRepository.saveAndFlush(Vehicle.builder().vehicleId("VEHICLE_FLOW_001")
+                .registrationNumber("MH12AB1234").vehicleType(VehicleType.CAR)
+                .ownerId("DEVICE_OWNER").deviceId("DEVICE_FLOW_001").build());
+
         // 1. Authenticate device
         MvcResult deviceAuthResult = mockMvc.perform(post("/api/auth/device")
                 .param("deviceId", "DEVICE_FLOW_001")
@@ -220,7 +234,7 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
         mockMvc.perform(post("/api/gps/location")
                 .header("Authorization", "Bearer " + deviceToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"latitude\": 28.6139, \"longitude\": 77.2090, \"timestamp\": \"2024-01-01T10:00:00Z\", \"vehicleId\": \"VEHICLE_FLOW_001\"}"))
+                .content(objectMapper.writeValueAsString(location("VEHICLE_FLOW_001", "DEVICE_FLOW_001"))))
                 .andExpect(status().isOk());
 
         // 3. Test device cannot access user endpoints
@@ -344,20 +358,27 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
 
         // 3. Test token refresh
         mockMvc.perform(post("/api/auth/refresh")
-                .header("Authorization", "Bearer " + refreshToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("refreshToken", refreshToken))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").exists())
                 .andExpect(jsonPath("$.refreshToken").exists());
 
         // 4. Test refresh with invalid token
         mockMvc.perform(post("/api/auth/refresh")
-                .header("Authorization", "Bearer invalid.refresh.token"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("refreshToken", "invalid.refresh.token"))))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     @DisplayName("Cross-user type token validation")
     void testCrossUserTypeTokenValidation() throws Exception {
+        userRepository.saveAndFlush(User.builder().userId("CROSS_USER_001").email("cross.user@example.com")
+                .phoneNumber("+919876543210").firstName("Cross").lastName("User").build());
+        vehicleRepository.saveAndFlush(Vehicle.builder().vehicleId("CROSS_VEHICLE_001")
+                .registrationNumber("MH12AB1235").vehicleType(VehicleType.CAR)
+                .ownerId("CROSS_USER_001").deviceId("CROSS_DEVICE_001").build());
         // Create tokens for different user types
         TollUserPrincipal userPrincipal = TollUserPrincipal.builder()
                 .userId("CROSS_USER_001")
@@ -388,20 +409,20 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
         // Test that each token type can only access appropriate endpoints
         
         // User token tests
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/CROSS_USER_001/account")
                 .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/admin/users")
+        mockMvc.perform(get("/api/admin/vehicles/active")
                 .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden());
 
         // Admin token tests
-        mockMvc.perform(get("/api/admin/users")
+        mockMvc.perform(get("/api/admin/vehicles/active")
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/CROSS_USER_001/account")
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
@@ -409,11 +430,18 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
         mockMvc.perform(post("/api/gps/location")
                 .header("Authorization", "Bearer " + deviceToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"latitude\": 28.6139, \"longitude\": 77.2090, \"timestamp\": \"2024-01-01T10:00:00Z\", \"vehicleId\": \"CROSS_VEHICLE_001\"}"))
+                .content(objectMapper.writeValueAsString(location("CROSS_VEHICLE_001", "CROSS_DEVICE_001"))))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/users/account")
+        mockMvc.perform(get("/api/users/CROSS_USER_001/account")
                 .header("Authorization", "Bearer " + deviceToken))
                 .andExpect(status().isForbidden());
     }
+    private LocationUpdateRequest location(String vehicleId, String deviceId) {
+        return LocationUpdateRequest.builder().vehicleId(vehicleId).deviceId(deviceId)
+                .latitude(new BigDecimal("28.6139")).longitude(new BigDecimal("77.2090"))
+                .accuracy(new BigDecimal("5.0")).speed(new BigDecimal("30.0"))
+                .satellites(8).timestamp(LocalDateTime.now().minusMinutes(1)).build();
+    }
+
 }

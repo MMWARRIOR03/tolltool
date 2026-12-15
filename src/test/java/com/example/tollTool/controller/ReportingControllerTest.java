@@ -33,8 +33,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Test class for ReportingController
  */
+@org.springframework.context.annotation.Import(com.example.tollTool.config.SecurityConfig.class)
 @WebMvcTest(ReportingController.class)
 class ReportingControllerTest {
+    @MockBean private com.example.tollTool.service.TollUserDetailsService userDetailsService;
+    @MockBean private com.example.tollTool.service.JwtAuthenticationService jwtAuthenticationService;
+    @MockBean private com.example.tollTool.service.SecurityLoggingService securityLoggingService;
+    @MockBean private com.example.tollTool.service.RateLimitingService rateLimitingService;
+    @MockBean private com.example.tollTool.service.SecurityAuditService securityAuditService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void configureRequestLogging() {
+        org.mockito.Mockito.when(securityLoggingService.setupRequestContext(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn("test-request");
+        org.mockito.Mockito.when(rateLimitingService.isGpsRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isApiRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isAuthRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(rateLimitingService.isPaymentRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+    }
+
 
     @Autowired
     private MockMvc mockMvc;
@@ -278,13 +296,12 @@ class ReportingControllerTest {
                 .build();
 
         // OPERATOR role should not be able to access compliance endpoint
-        // But the compliance endpoint throws an error when the service returns null
-        // Let's test that OPERATOR gets an internal server error due to null response
+        // The security rule must reject this role before invoking the service.
         mockMvc.perform(get("/api/reports/compliance")
                         .param("startDate", "2024-01-01T00:00:00")
                         .param("endDate", "2024-01-07T23:59:59")
                         .param("standard", "NHAI"))
-                .andExpect(status().isInternalServerError());
+                .andExpect(status().isForbidden());
     }
 
     @Test

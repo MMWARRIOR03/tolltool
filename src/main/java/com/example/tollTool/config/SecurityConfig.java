@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -109,6 +110,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/mobile/**").hasAnyRole("USER", "ADMIN")
                 
                 // GPS endpoints (DEVICE or ADMIN roles)
+                .requestMatchers(HttpMethod.GET, "/api/gps/location/history/**").hasAnyRole("USER", "ADMIN")
                 .requestMatchers("/api/gps/**").hasAnyRole("DEVICE", "ADMIN")
                 
                 // Toll processing endpoints (USER or ADMIN roles)

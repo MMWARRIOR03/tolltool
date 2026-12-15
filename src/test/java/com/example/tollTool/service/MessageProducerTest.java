@@ -50,7 +50,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("gps.location.update"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -73,7 +73,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("payment.exchange"),
             eq("payment.processed"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -95,7 +95,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("toll.calculated"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -112,7 +112,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             contains("system.alert.database_connection_failure"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -151,7 +151,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("gps.location.update"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -176,7 +176,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("gps.zone.entry"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -198,7 +198,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("payment.exchange"),
             eq("payment.failed"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -213,7 +213,7 @@ class MessageProducerTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             contains("system.alert.high_cpu_usage"),
-            any()
+            any(Object.class)
         );
     }
 }

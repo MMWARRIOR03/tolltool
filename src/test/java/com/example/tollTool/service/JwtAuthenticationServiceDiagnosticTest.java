@@ -14,6 +14,7 @@ import java.util.Date;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Diagnostic test for JWT Authentication Service to identify issues
@@ -35,7 +36,8 @@ class JwtAuthenticationServiceDiagnosticTest {
             testSecret,
             testExpirationMs,
             testRefreshExpirationMs,
-            testIssuer
+            testIssuer,
+            mock(SecurityMetricsService.class)
         );
     }
 
@@ -322,7 +324,7 @@ class JwtAuthenticationServiceDiagnosticTest {
 
     private String createTokenWithWrongSignature() {
         // Create a token with a different secret
-        String wrongSecret = "wrongSecretKey";
+        String wrongSecret = "a-different-test-secret-with-at-least-32-bytes";
         SecretKey wrongKey = Keys.hmacShaKeyFor(wrongSecret.getBytes());
         
         return Jwts.builder()

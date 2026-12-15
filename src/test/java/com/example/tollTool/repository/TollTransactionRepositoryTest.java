@@ -7,6 +7,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.annotation.DirtiesContext;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
@@ -23,7 +34,24 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DataJpaTest
 @ActiveProfiles("test")
+@Testcontainers
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class TollTransactionRepositoryTest {
+
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
+            DockerImageName.parse("postgis/postgis:15-3.3").asCompatibleSubstituteFor("postgres"))
+            .withInitScript("postgis-init.sql");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", postgres::getJdbcUrl);
+        properties.add("spring.datasource.username", postgres::getUsername);
+        properties.add("spring.datasource.password", postgres::getPassword);
+        properties.add("spring.flyway.enabled", () -> false);
+        properties.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
+    }
 
     @Autowired
     private TestEntityManager entityManager;
@@ -47,6 +75,7 @@ class TollTransactionRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        GeometryFactory geometry = new GeometryFactory(new PrecisionModel(), 4326);
         // Create test vehicle
         testVehicle = Vehicle.builder()
                 .vehicleId("TEST001")
@@ -65,6 +94,9 @@ class TollTransactionRepositoryTest {
                 .zoneCode("TEST_ZONE")
                 .baseRate(BigDecimal.valueOf(10.00))
                 .roadType(RoadType.HIGHWAY)
+                .geofence(geometry.createPolygon(new Coordinate[]{
+                    new Coordinate(77.0, 28.0), new Coordinate(77.1, 28.0),
+                    new Coordinate(77.1, 28.1), new Coordinate(77.0, 28.1), new Coordinate(77.0, 28.0)}))
                 .isActive(true)
                 .priority(5)
                 .build();
@@ -77,6 +109,7 @@ class TollTransactionRepositoryTest {
         testRouteSegment = RouteSegment.builder()
                 .vehicleId(testVehicle.getVehicleId())
                 .tollZoneId(testTollZone.getZoneId())
+                .entryPoint(geometry.createPoint(new Coordinate(77.05, 28.05)))
                 .entryTime(LocalDateTime.now().minusMinutes(30))
                 .exitTime(LocalDateTime.now().minusMinutes(10))
                 .distanceKm(BigDecimal.valueOf(15.5))
@@ -109,7 +142,7 @@ class TollTransactionRepositoryTest {
     @DisplayName("Should save and find toll transaction by ID")
     void shouldSaveAndFindTollTransactionById() {
         // Save transaction
-        TollTransaction savedTransaction = tollTransactionRepository.save(testTransaction);
+        TollTransaction savedTransaction = tollTransactionRepository.saveAndFlush(testTransaction);
         
         assertNotNull(savedTransaction.getTransactionId());
         assertNotNull(savedTransaction.getCreatedAt());
@@ -259,7 +292,7 @@ class TollTransactionRepositoryTest {
         
         BigDecimal totalRevenue = tollTransactionRepository.calculateTotalRevenue(startDate, endDate);
         
-        assertEquals(BigDecimal.valueOf(250.00), totalRevenue);
+        assertEquals(0, BigDecimal.valueOf(250.00).compareTo(totalRevenue));
     }
 
     @Test

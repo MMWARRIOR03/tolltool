@@ -1,0 +1,21 @@
+# Isolated dependencies for functional tests. Start with the project name shown in README.md.
+services:
+  postgres:
+    image: postgis/postgis:15-3.3
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: toll_test
+      POSTGRES_USER: toll_test
+      POSTGRES_PASSWORD: toll_test
+    ports:
+      - '127.0.0.1:55433:5432'
+    volumes:
+      - './init-scripts/01-postgis.sql:/docker-entrypoint-initdb.d/01-postgis.sql:ro'
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '127.0.0.1:56379:6379'
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - '127.0.0.1:55672:5672'

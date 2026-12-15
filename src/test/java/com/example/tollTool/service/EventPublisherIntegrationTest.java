@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -42,9 +43,9 @@ class EventPublisherIntegrationTest {
         // Test location update event
         LocationData locationData = new LocationData();
         locationData.setVehicleId("TEST_VEHICLE_001");
-        locationData.setLatitude(28.6139);
-        locationData.setLongitude(77.2090);
-        locationData.setSpeed(60.0);
+        locationData.setLatitude(new BigDecimal("28.6139"));
+        locationData.setLongitude(new BigDecimal("77.2090"));
+        locationData.setSpeed(new BigDecimal("60.0"));
         locationData.setTimestamp(LocalDateTime.now());
         locationData.setIsValid(true);
         
@@ -57,7 +58,7 @@ class EventPublisherIntegrationTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("gps.location.update"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -67,11 +68,11 @@ class EventPublisherIntegrationTest {
         
         // Test payment success event
         TollTransaction tollTransaction = new TollTransaction();
-        tollTransaction.setTransactionId("TXN_001");
+        tollTransaction.setTransactionId(UUID.randomUUID());
         tollTransaction.setVehicleId("TEST_VEHICLE_001");
-        tollTransaction.setAmount(new BigDecimal("25.50"));
-        tollTransaction.setStatus(PaymentStatus.SUCCESS);
-        tollTransaction.setTimestamp(LocalDateTime.now());
+        tollTransaction.setTotalAmount(new BigDecimal("25.50"));
+        tollTransaction.setPaymentStatus(PaymentStatus.COMPLETED);
+        tollTransaction.setTransactionTime(LocalDateTime.now());
         
         paymentEventPublisher.publishPaymentSuccessEvent(tollTransaction, "UPI", "GATEWAY_TXN_001");
         
@@ -79,7 +80,7 @@ class EventPublisherIntegrationTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("payment.exchange"),
             eq("payment.processed"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -89,13 +90,13 @@ class EventPublisherIntegrationTest {
         
         // Test toll calculated event
         TollTransaction tollTransaction = new TollTransaction();
-        tollTransaction.setTransactionId("TXN_002");
+        tollTransaction.setTransactionId(UUID.randomUUID());
         tollTransaction.setVehicleId("TEST_VEHICLE_002");
-        tollTransaction.setAmount(new BigDecimal("15.75"));
-        tollTransaction.setTimestamp(LocalDateTime.now());
+        tollTransaction.setTotalAmount(new BigDecimal("15.75"));
+        tollTransaction.setTransactionTime(LocalDateTime.now());
         
         RouteSegment routeSegment = new RouteSegment();
-        routeSegment.setSegmentId("SEGMENT_001");
+        routeSegment.setSegmentId(UUID.randomUUID());
         routeSegment.setDistanceKm(new BigDecimal("12.5"));
         
         tollSystemEventPublisher.publishTollCalculatedEvent(tollTransaction, routeSegment);
@@ -104,7 +105,7 @@ class EventPublisherIntegrationTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("toll.calculated"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -121,7 +122,7 @@ class EventPublisherIntegrationTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             contains("system.alert.database_connection_failure"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -143,21 +144,22 @@ class EventPublisherIntegrationTest {
         
         // Test complete toll transaction workflow
         TollTransaction tollTransaction = new TollTransaction();
-        tollTransaction.setTransactionId("TXN_WORKFLOW_001");
+        tollTransaction.setTransactionId(UUID.randomUUID());
         tollTransaction.setVehicleId("TEST_VEHICLE_WORKFLOW");
-        tollTransaction.setAmount(new BigDecimal("30.00"));
-        tollTransaction.setTimestamp(LocalDateTime.now());
+        tollTransaction.setTotalAmount(new BigDecimal("30.00"));
+        tollTransaction.setTransactionTime(LocalDateTime.now());
         
         RouteSegment routeSegment = new RouteSegment();
-        routeSegment.setSegmentId("SEGMENT_WORKFLOW_001");
+        routeSegment.setSegmentId(UUID.randomUUID());
         routeSegment.setDistanceKm(new BigDecimal("20.0"));
+        routeSegment.setTollZoneId(UUID.randomUUID());
         
         facade.publishTollTransactionWorkflow(
             tollTransaction, routeSegment, "USER_001", "UPI", "GATEWAY_WORKFLOW_001"
         );
         
         // Verify that multiple events were published
-        verify(rabbitTemplate, times(3)).convertAndSend(anyString(), anyString(), any());
+        verify(rabbitTemplate, times(3)).convertAndSend(anyString(), anyString(), any(Object.class));
     }
 
     @Test
@@ -179,7 +181,7 @@ class EventPublisherIntegrationTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("gps.batch.processed"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -201,7 +203,7 @@ class EventPublisherIntegrationTest {
         verify(rabbitTemplate, times(1)).convertAndSend(
             eq("toll.system.exchange"),
             eq("gps.validation.failed"),
-            any()
+            any(Object.class)
         );
     }
 
@@ -220,15 +222,15 @@ class EventPublisherIntegrationTest {
         );
         
         // Verify that both failure and retry events were published
-        verify(rabbitTemplate, times(2)).convertAndSend(anyString(), anyString(), any());
+        verify(rabbitTemplate, times(2)).convertAndSend(anyString(), anyString(), any(Object.class));
     }
 
     private LocationData createLocationData(String vehicleId, double lat, double lon, boolean isValid) {
         LocationData locationData = new LocationData();
         locationData.setVehicleId(vehicleId);
-        locationData.setLatitude(lat);
-        locationData.setLongitude(lon);
-        locationData.setSpeed(50.0);
+        locationData.setLatitude(BigDecimal.valueOf(lat));
+        locationData.setLongitude(BigDecimal.valueOf(lon));
+        locationData.setSpeed(BigDecimal.valueOf(50.0));
         locationData.setTimestamp(LocalDateTime.now());
         locationData.setIsValid(isValid);
         return locationData;

@@ -18,6 +18,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -59,7 +61,7 @@ class AuditLoggingIntegrationTest {
     @Test
     void testTollTransactionAuditLogging() {
         // Given
-        String transactionId = "TEST_TRANSACTION_001";
+        String transactionId = "TX_" + UUID.randomUUID();
         String vehicleId = "TEST_VEHICLE_001";
         String userId = "TEST_USER_001";
         BigDecimal amount = new BigDecimal("25.50");
@@ -79,6 +81,8 @@ class AuditLoggingIntegrationTest {
         );
 
         // Then
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertFalse(tollTransactionAuditLogRepository.findByTransactionIdOrderByTimestampDesc(transactionId).isEmpty()));
         List<TollTransactionAuditLog> auditLogs = tollTransactionAuditLogRepository.findByTransactionIdOrderByTimestampDesc(transactionId);
         assertFalse(auditLogs.isEmpty());
         
@@ -95,7 +99,7 @@ class AuditLoggingIntegrationTest {
     @Test
     void testAdminActionAuditLogging() {
         // Given
-        String adminUserId = "ADMIN_001";
+        String adminUserId = "ADMIN_" + UUID.randomUUID();
         String adminUserName = "Test Admin";
         String actionType = "UPDATE";
         String resourceType = "VEHICLE";
@@ -114,6 +118,9 @@ class AuditLoggingIntegrationTest {
         );
 
         // Then
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertFalse(adminActionAuditLogRepository.findByAdminUserIdAndTimestampBetweenOrderByTimestampDesc(
+                        adminUserId, LocalDateTime.now().minusMinutes(1), LocalDateTime.now().plusMinutes(1)).isEmpty()));
         List<AdminActionAuditLog> auditLogs = adminActionAuditLogRepository.findByAdminUserIdAndTimestampBetweenOrderByTimestampDesc(
                 adminUserId, LocalDateTime.now().minusMinutes(1), LocalDateTime.now().plusMinutes(1));
         assertFalse(auditLogs.isEmpty());
