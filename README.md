@@ -33,23 +33,36 @@ The root Compose file mounts `./init-scripts`, which enables PostGIS when a new 
 ### Profiles
 
 - **Base (no profile):** local service addresses above; requires `JWT_SECRET`; Flyway disabled; Hibernate `update`.
+- **`fresh-local`:** uses the separate `toll_system_fresh` local database, Flyway and Hibernate `validate`. Create that database and enable PostGIS before first use. Set `JWT_SECRET` and run `mvn spring-boot:run -Dspring-boot.run.profiles=fresh-local`. The fresh schema has no sample users or administrators.
 - **`dev`:** Flyway disabled and Hibernate `create-drop`, which can delete schema data.
-- **`docker` and `production`:** Flyway enabled and Hibernate `validate`; configuration uses environment variables. Migration consistency and startup remain to be verified.
+- **`docker` and `production`:** use the fresh Flyway chain and Hibernate `validate`; an existing schema without compatible migration history will be rejected. The Docker profile has been tested against a fresh database; deployment configuration still needs environment-specific validation.
 - **`staging`:** Hibernate `validate` and environment-provided JWT secret; see its configuration for overrides.
 
 See `src/main/resources/application*.properties` for the full configuration. The `dev` profile includes a local-only signing key and verbose logging; do not use it in production.
+
+For a new local installation using `fresh-local`, start the Compose services and create the separate database once:
+
+```bash
+docker compose up -d postgres redis rabbitmq
+docker compose exec postgres createdb -U toll_user toll_system_fresh
+docker compose exec postgres psql -U toll_user -d toll_system_fresh -c 'CREATE EXTENSION postgis'
+export JWT_SECRET="$(openssl rand -base64 48)"
+mvn spring-boot:run -Dspring-boot.run.profiles=fresh-local
+```
+
+Skip database creation if `toll_system_fresh` already exists. Retain a securely stored signing secret across restarts if tokens need to remain valid; generating a new secret invalidates existing tokens. Fresh databases have no seeded accounts or toll configuration.
 
 ## Tests and build
 
 ```bash
 mvn clean test -Pbaseline-unit         # infrastructure-free entity and selected service tests
 mvn clean test -Pintegration-infrastructure -Dapi.version=1.44  # Docker-backed infrastructure and repository tests
-mvn clean test -Pintegration-infrastructure -Dapi.version=1.44 -Dtest=TollCollectionWorkflowIntegrationTest  # known failing acceptance check
-mvn clean test                         # full suite; includes known failing acceptance and performance tests
+mvn clean test -Pintegration-infrastructure -Dapi.version=1.44 -Dtest=TollCollectionWorkflowIntegrationTest  # service-level GPS-to-toll check
+mvn clean test                         # full suite; includes unfinished performance tests
 mvn -Dmaven.test.skip=true package      # package main code, without compiling or running tests
 ```
 
-The `baseline-unit` profile is a deliberately limited selection, not the full unit suite. It uses Mockito’s subclass mock maker for this profile only, so it cannot mock final classes or methods. Use `clean` when switching profiles to remove stale test classes. The full test sources now compile. The full suite still contains failing tests, including an acceptance test showing that a completed trip does not automatically create a toll transaction. Performance tests also need updated authentication and request fixtures. The infrastructure profile starts disposable PostGIS, Redis and RabbitMQ containers and runs repository and broker-routing tests; on macOS, set `DOCKER_HOST` to your Docker Desktop socket if Testcontainers cannot find it. Some other tests use Spring contexts or Testcontainers and need external services or Docker; test names alone do not reliably distinguish unit from integration tests. See [the baseline](docs/baseline.md) for the observed failures and requirements. `mvn verify` is not currently a separately configured integration-test suite.
+The `baseline-unit` profile is a deliberately limited selection, not the full unit suite. It uses Mockito’s subclass mock maker for this profile only, so it cannot mock final classes or methods. Use `clean` when switching profiles to remove stale test classes. The service-level GPS-to-toll acceptance check now passes, including repeat calculation and rollback/retry; it does not exercise HTTP device authentication or actual payment. Performance tests still need updated authentication and request fixtures. The infrastructure profile starts disposable PostGIS, Redis and RabbitMQ containers and runs repository and broker-routing tests; on macOS, set `DOCKER_HOST` to your Docker Desktop socket if Testcontainers cannot find it. Some other tests use Spring contexts or Testcontainers and need external services or Docker; test names alone do not reliably distinguish unit from integration tests. See [the baseline](docs/baseline.md) for the observed failures and requirements. `mvn verify` is not currently a separately configured integration-test suite.
 
 ### Full functional test dependencies
 
@@ -66,7 +79,7 @@ mvn clean test -Dapi.version=1.44 '-Dtest=*,!SystemScalabilityTest' \
 docker compose -p toll-test -f docker-compose.test.yml down -v
 ```
 
-Wait for the services to initialize before running Maven. This run excludes the currently broken load test, disables migrations and is expected to report the known functional failures; it is not a production-readiness check. Testcontainers also starts separate disposable containers for some tests.
+Wait for the services to initialize before running Maven. This run excludes the currently broken load test and disables migrations; it is not a production-readiness check. Testcontainers also starts separate disposable containers for some tests.
 
 ## API
 
@@ -82,12 +95,24 @@ Authorization and request bodies are defined in the controllers and security con
 
 The current security changes alter existing client and deployment contracts:
 
-- Supply a strong `JWT_SECRET` through the environment. Rotate any previously used signing key when upgrading: existing signed tokens otherwise remain valid until they expire, including tokens issued under earlier administrator rules. Individual token revocation is not implemented.
+- Supply a strong `JWT_SECRET` through the environment. Rotate any previously used signing key when upgrading: existing signed tokens otherwise remain valid until they expire, including tokens issued under earlier administrator rules.
 - Administrator access is granted only by the database `is_admin` flag, not by an email domain or user ID. Existing administrators are not automatically promoted. Migrations V11 and V12 contain sample accounts with a published password; do not promote those accounts or deploy them with that password. After the schema has been safely migrated, a trusted operator must explicitly provision a securely created user, for example `UPDATE users SET is_admin = TRUE WHERE user_id = '<trusted-user-id>';`. Protect database access and choose the user ID carefully.
 - An administrator registers a device using `POST /api/admin/vehicles/device/register` with `vehicleId`, `deviceId`, a 15-digit `deviceImei`, and `deviceSecret`. Generate a unique secret with `openssl rand -hex 32` and transfer it securely to the device. Authentication now uses a JSON body containing `vehicleId`, `deviceId`, and `deviceSecret` at `POST /api/auth/device`. Send the resulting access token as a Bearer token for GPS requests. Existing devices need to be enrolled with a secret; re-enrollment rotates the credential and invalidates the old device tokens for GPS and refresh.
-- Logout and password recovery return HTTP 501 because token revocation and recovery are not implemented. The authentication rate limiter fails closed if Redis is unavailable; other rate-limited endpoints currently fail open. Client IP is taken from the direct connection, so deployments behind a proxy must account for shared proxy addresses.
+- Logout revokes the current session's access and refresh tokens using the database; other login sessions remain active. Password change or reset revokes all user sessions. Checking a bearer token requires the revocation database to be available. Tokens issued before session IDs were introduced must be replaced by signing in again. The authentication rate limiter fails closed if Redis is unavailable; other rate-limited endpoints currently fail open. Client IP is taken from the direct connection, so deployments behind a proxy must account for shared proxy addresses.
 
-The device and administrator fields require migrations V14 and V15; V16 blocks active sample accounts still using the original published password hash. The earlier V3 migration currently fails on a fresh database, and V4 has additional conflicts, so the production migration path must be repaired and tested before deployment. See [migration recovery](docs/migration-recovery.md). The local Hibernate-update setup does not verify Flyway. Existing clients using query-string device authentication must be updated.
+The device and administrator fields require migrations V14 and V15; V17 enforces one toll transaction per segment, and V18–V19 support session revocation and password recovery. The fresh chain avoids conflicting legacy migrations and sample accounts. Existing databases require a separate reviewed migration strategy; see [migration recovery](docs/migration-recovery.md). The base Hibernate-update setup does not verify Flyway. Existing clients using query-string device authentication must be updated.
+
+Toll payments, refunds and account top-ups currently use mocks and are disabled by default. `app.payment.simulation-enabled=true` enables them for isolated testing only; `app.payment.mock-outcome` selects `SUCCESS` (the default) or `DECLINED`. They do not connect a real gateway and must not be used for real funds. GPS toll distance sums accepted points, while fraud-flagged journeys are held for review rather than automatically charged. Batch points use the individual GPS processing pipeline in request order; each point is processed separately, so a batch can be partially successful. Offline replay deduplication and the review workflow remain unfinished.
+
+### Mock password recovery
+
+The `dev` profile enables mock payment and password-reset delivery; it also uses Hibernate `create-drop` and can delete schema data. To enable the mocks explicitly in another local-only setup, set `APP_PASSWORD_RESET_MOCK_ENABLED=true` and `APP_PAYMENT_SIMULATION_ENABLED=true`. No real email is sent.
+
+1. Call `POST /api/auth/forgot-password?email=<email>`. The response does not disclose whether an account exists.
+2. With an administrator bearer token, retrieve the in-memory mock token from `GET /api/admin/testing/password-reset-token?email=<email>`. This testing endpoint exists only while mock delivery is enabled and must not be exposed for real users.
+3. Send `POST /api/auth/reset-password` with a JSON body containing `token` and `newPassword`. Tokens expire after 15 minutes, are stored as hashes and can be used once. A successful reset invalidates all existing user sessions.
+
+The authenticated `POST /api/auth/change-password` endpoint also takes a JSON body with `currentPassword` and `newPassword` and invalidates all user sessions. A real delivery provider, token cleanup and a complete production migration remain outstanding.
 
 ## Deployment files
 

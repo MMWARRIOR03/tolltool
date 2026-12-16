@@ -37,6 +37,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @org.springframework.context.annotation.Import(com.example.tollTool.config.SecurityConfig.class)
 @WebMvcTest(TollController.class)
 class TollControllerTest {
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.example.tollTool.service.SessionRevocationService sessionRevocationService;
+    @MockBean(name = "paymentAuthorizationService") private com.example.tollTool.service.PaymentAuthorizationService paymentAuthorizationService;
+
     @MockBean private com.example.tollTool.service.TollUserDetailsService userDetailsService;
     @MockBean private com.example.tollTool.service.JwtAuthenticationService jwtAuthenticationService;
     @MockBean private com.example.tollTool.service.SecurityLoggingService securityLoggingService;
@@ -45,6 +49,8 @@ class TollControllerTest {
 
     @org.junit.jupiter.api.BeforeEach
     void configureRequestLogging() {
+        when(paymentAuthorizationService.canAccess(any(), any())).thenReturn(true);
+        when(paymentAuthorizationService.canAccessVehicle(any(), any())).thenReturn(true);
         org.mockito.Mockito.when(securityLoggingService.setupRequestContext(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn("test-request");
@@ -146,6 +152,20 @@ class TollControllerTest {
             .andExpect(jsonPath("$.distanceKm").value(10.5))
             .andExpect(jsonPath("$.tollZoneName").value("Test Toll Zone"))
             .andExpect(jsonPath("$.estimate").value(false));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void forceRecalculationRejectsMismatchedVehicle() throws Exception {
+        TollCalculationRequest request = TollCalculationRequest.builder()
+                .vehicleId("OTHER-VEHICLE").routeSegmentId(routeSegmentId).forceRecalculation(true).build();
+        when(tollTransactionRepository.findByRouteSegmentIdOrderByTransactionTimeDesc(routeSegmentId))
+                .thenReturn(java.util.List.of(mockTransaction));
+        mockMvc.perform(post("/api/toll/calculate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verify(tollCalculationService, org.mockito.Mockito.never()).recalculateToll(any());
     }
 
     @Test

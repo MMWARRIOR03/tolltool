@@ -112,7 +112,8 @@ class AuthControllerIntegrationTest {
     void unfinishedPasswordResetEndpointsDoNotClaimSuccess() throws Exception {
         mockMvc.perform(post("/api/auth/forgot-password").param("email", "any@example.com"))
                 .andExpect(status().isNotImplemented());
-        mockMvc.perform(post("/api/auth/reset-password").param("token", "unused").param("newPassword", "Password1!"))
+        mockMvc.perform(post("/api/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("token", "unused", "newPassword", "Password1!"))))
                 .andExpect(status().isNotImplemented());
     }
 

@@ -78,6 +78,25 @@ class EndpointAccessValidationTest extends BaseIntegrationTest {
                 .header("Authorization", "Bearer " + adminToken)).andExpect(status().isOk());
     }
 
+    @Test
+    void accountAndTopUpRequireTheAccountOwnerOrAnAdministrator() throws Exception {
+        var otherUser = TollUserPrincipal.builder().userId("OTHER_USER").email("other@example.com")
+                .userType("USER").authorities(List.of("ROLE_USER")).build();
+        String otherToken = jwtAuthenticationService.generateAccessToken(otherUser);
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/account")
+                .header("Authorization", "Bearer " + otherToken)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/balance")
+                .header("Authorization", "Bearer " + otherToken)).andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/users/ACCESS_TEST_USER/balance/top-up")
+                .header("Authorization", "Bearer " + otherToken).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amount\":10,\"paymentMethod\":\"UPI\",\"upiId\":\"test@example.com\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/account")
+                .header("Authorization", "Bearer " + userToken)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/users/ACCESS_TEST_USER/account")
+                .header("Authorization", "Bearer " + adminToken)).andExpect(status().isOk());
+    }
+
     @BeforeEach
     void setUpTest() {
         mockMvc = MockMvcBuilders

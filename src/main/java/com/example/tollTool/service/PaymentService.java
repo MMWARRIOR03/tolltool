@@ -8,8 +8,6 @@ import com.example.tollTool.entity.PaymentMethod;
 import com.example.tollTool.entity.PaymentStatus;
 import com.example.tollTool.entity.TollTransaction;
 import com.example.tollTool.repository.TollTransactionRepository;
-import com.example.tollTool.service.gateway.PaymentGateway;
-import com.example.tollTool.service.gateway.PaymentGatewayFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,7 +40,6 @@ public class PaymentService {
     private final TollTransactionRepository tollTransactionRepository;
     private final PaymentValidationService paymentValidationService;
     private final PaymentRetryService paymentRetryService;
-    private final PaymentGatewayFactory paymentGatewayFactory;
     private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.toll.max-retry-attempts:3}")
@@ -53,6 +50,12 @@ public class PaymentService {
 
     @Value("${app.toll.grace-period-days:7}")
     private int gracePeriodDays;
+
+    @Value("${app.payment.simulation-enabled:false}")
+    private boolean simulationEnabled;
+
+    @Value("${app.payment.mock-outcome:SUCCESS}")
+    private String mockOutcome = "SUCCESS";
 
     /**
      * Process payment for a toll transaction by transaction ID
@@ -85,6 +88,11 @@ public class PaymentService {
     @Transactional
     public CompletableFuture<PaymentResult> processPayment(TollTransaction transaction) {
         log.info("Processing payment for transaction: {}", transaction.getTransactionId());
+
+        if (!simulationEnabled) {
+            return CompletableFuture.completedFuture(PaymentResult.failure(transaction.getTransactionId(),
+                    "Payment processing is unavailable until a real gateway is configured"));
+        }
         
         try {
             // Validate payment method and transaction
@@ -195,6 +203,11 @@ public class PaymentService {
     @Transactional
     public CompletableFuture<PaymentResult> processRefund(UUID transactionId, String reason) {
         log.info("Processing refund for transaction: {}", transactionId);
+
+        if (!simulationEnabled) {
+            return CompletableFuture.completedFuture(PaymentResult.failure(transactionId,
+                    "Refund processing is unavailable until a real gateway is configured"));
+        }
         
         return CompletableFuture.supplyAsync(() -> {
             try {
@@ -313,52 +326,19 @@ public class PaymentService {
             return PaymentGatewayResponse.failure("Payment method not specified");
         }
         
-        // Get appropriate payment gateway
-        return paymentGatewayFactory.getGateway(method)
-            .map(gateway -> {
-                try {
-                    return gateway.processRefund(transaction, transaction.getTotalAmount(), reason).get();
-                } catch (Exception e) {
-                    log.error("Error processing refund with gateway {}: {}", 
-                        gateway.getGatewayName(), e.getMessage(), e);
-                    return PaymentGatewayResponse.failure("Refund gateway error: " + e.getMessage());
-                }
-            })
-            .orElseGet(() -> {
-                log.warn("No gateway available for refund with payment method: {}", method);
-                return PaymentGatewayResponse.failure("Refund not supported for payment method: " + method);
-            });
+        return isMockSuccess()
+                ? PaymentGatewayResponse.success(generatePaymentReference(), generateGatewayTransactionId())
+                : PaymentGatewayResponse.failure("Mock refund declined");
     }
 
     /**
      * Simulate payment gateway call (placeholder)
      */
     private boolean simulatePaymentGatewayCall(PaymentMethod method, BigDecimal amount) {
-        // Simulate different success rates based on payment method
-        double successRate = switch (method) {
-            case UPI -> 0.95;
-            case FASTAG -> 0.98;
-            case CREDIT_CARD, DEBIT_CARD -> 0.92;
-            case WALLET -> 0.94;
-            case NET_BANKING -> 0.90;
-            default -> 0.85;
-        };
-        
-        // Simulate lower success rate for high amounts
-        if (amount.compareTo(BigDecimal.valueOf(1000)) > 0) {
-            successRate *= 0.9;
-        }
-        
-        return Math.random() < successRate;
+        return isMockSuccess();
     }
 
-    /**
-     * Simulate refund gateway call (placeholder)
-     */
-    private boolean simulateRefundGatewayCall(PaymentMethod method, BigDecimal amount) {
-        // Simulate refund success rate (generally higher than payment success rate)
-        return Math.random() < 0.98;
-    }
+    private boolean isMockSuccess() { return "SUCCESS".equalsIgnoreCase(mockOutcome); }
 
     /**
      * Generate payment reference
@@ -387,6 +367,7 @@ public class PaymentService {
     /**
      * Get payment history based on request criteria
      */
+    @Transactional(readOnly = true)
     public TollTransactionHistoryResponse getPaymentHistory(TollTransactionHistoryRequest request) {
         log.info("Getting payment history for request: {}", request);
         
@@ -395,16 +376,19 @@ public class PaymentService {
             Pageable pageable = buildPageable(request);
             
             // Get transactions from repository
-            Page<TollTransaction> transactionPage = tollTransactionRepository.findTransactionHistory(
-                request.getVehicleId(),
-                request.getTollZoneId(),
-                request.getPaymentStatuses(),
-                request.getStartDate(),
-                request.getEndDate(),
-                request.isIncludeDisputed(),
-                request.isIncludeHighFraudRisk(),
-                pageable
-            );
+            Page<TollTransaction> transactionPage = tollTransactionRepository.findAll((root, query, cb) -> {
+                var filters = new ArrayList<jakarta.persistence.criteria.Predicate>();
+                if (request.getVehicleId() != null) filters.add(cb.equal(root.get("vehicleId"), request.getVehicleId()));
+                if (request.getTollZoneId() != null) filters.add(cb.equal(root.get("tollZoneId"), request.getTollZoneId()));
+                if (request.getPaymentStatuses() != null && !request.getPaymentStatuses().isEmpty())
+                    filters.add(root.get("paymentStatus").in(request.getPaymentStatuses()));
+                if (request.getStartDate() != null) filters.add(cb.greaterThanOrEqualTo(root.get("transactionTime"), request.getStartDate()));
+                if (request.getEndDate() != null) filters.add(cb.lessThanOrEqualTo(root.get("transactionTime"), request.getEndDate()));
+                if (!request.isIncludeDisputed()) filters.add(cb.isFalse(root.get("isDisputed")));
+                if (!request.isIncludeHighFraudRisk()) filters.add(cb.or(cb.isNull(root.get("fraudScore")),
+                        cb.lessThan(root.get("fraudScore"), new BigDecimal("0.8"))));
+                return cb.and(filters.toArray(jakarta.persistence.criteria.Predicate[]::new));
+            }, pageable);
             
             // Convert to response DTOs
             List<TollTransactionHistoryResponse.TollTransactionSummary> summaries = 
@@ -556,6 +540,11 @@ public class PaymentService {
                                            com.example.tollTool.dto.AccountBalanceTopUpRequest request, 
                                            UUID transactionUuid, String transactionId) {
         log.info("Processing top-up payment for user: {}, amount: {}, transactionId: {}", user.getUserId(), request.getAmount(), transactionId);
+
+        if (!simulationEnabled) {
+            return PaymentResult.failure(transactionUuid,
+                    "Top-up processing is unavailable until a real gateway is configured", false);
+        }
         
         try {
             // Validate payment method specific fields
@@ -602,22 +591,7 @@ public class PaymentService {
      * Simulate top-up payment gateway call
      */
     private boolean simulateTopUpPaymentGatewayCall(PaymentMethod method, BigDecimal amount) {
-        // Simulate different success rates based on payment method
-        double successRate = switch (method) {
-            case UPI -> 0.97;
-            case FASTAG -> 0.95;
-            case CREDIT_CARD, DEBIT_CARD -> 0.94;
-            case WALLET -> 0.96;
-            case NET_BANKING -> 0.92;
-            default -> 0.90;
-        };
-        
-        // Simulate slightly lower success rate for very high amounts
-        if (amount.compareTo(BigDecimal.valueOf(10000)) > 0) {
-            successRate *= 0.95;
-        }
-        
-        return Math.random() < successRate;
+        return isMockSuccess();
     }
 
     /**

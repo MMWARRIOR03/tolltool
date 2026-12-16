@@ -52,6 +52,8 @@ public interface LocationDataRepository extends JpaRepository<LocationData, UUID
      */
     LocationData findTopByVehicleIdOrderByTimestampDesc(String vehicleId);
 
+    LocationData findTopByVehicleIdAndIsValidTrueOrderByTimestampDesc(String vehicleId);
+
     /**
      * Find top N location data points for a vehicle ordered by timestamp descending
      */

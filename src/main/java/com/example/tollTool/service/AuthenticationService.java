@@ -36,6 +36,9 @@ public class AuthenticationService {
     private final UserRepository userRepository;
     private final com.example.tollTool.repository.VehicleRepository vehicleRepository;
     private final DeviceAuthorizationService deviceAuthorizationService;
+    private final SessionRevocationService sessionRevocationService;
+    private final com.example.tollTool.repository.PasswordResetTokenRepository passwordResetTokens;
+    private final jakarta.persistence.EntityManager entityManager;
     private final PasswordEncoder passwordEncoder;
 
     /**
@@ -59,6 +62,17 @@ public class AuthenticationService {
             );
 
             TollUserPrincipal userPrincipal = (TollUserPrincipal) authentication.getPrincipal();
+
+            // Serialize login with password changes; an authentication checked against
+            // an old hash must not obtain the newly rotated session epoch.
+            User currentUser = userRepository.findByIdForUpdate(userPrincipal.getUserId())
+                    .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+            entityManager.refresh(currentUser);
+            if (!java.util.Objects.equals(currentUser.getPasswordHash(), userPrincipal.getPasswordHash())) {
+                throw new BadCredentialsException("Credentials changed during login");
+            }
+            userPrincipal = TollUserPrincipal.create(currentUser);
+            userPrincipal.setUserSessionEpoch(sessionRevocationService.currentEpoch(userPrincipal.getUserId()));
             
             // Check if account is active
             if (!userPrincipal.isEnabled()) {
@@ -178,6 +192,11 @@ public class AuthenticationService {
             throw new BadCredentialsException("Invalid refresh token");
         }
 
+        TollUserPrincipal tokenPrincipal = jwtAuthenticationService.createUserPrincipalFromToken(refreshToken);
+        if (sessionRevocationService.isRevoked(tokenPrincipal)) {
+            throw new BadCredentialsException("Session is revoked");
+        }
+
         String userId = jwtAuthenticationService.getUserIdFromToken(refreshToken);
         String userType = jwtAuthenticationService.getUserTypeFromToken(refreshToken);
         
@@ -188,7 +207,7 @@ public class AuthenticationService {
             log.debug("Refreshing device token for device: {}", userId);
             
             // For device tokens, recreate the principal from the token itself
-            userPrincipal = jwtAuthenticationService.createUserPrincipalFromToken(refreshToken);
+            userPrincipal = tokenPrincipal;
             if (!deviceAuthorizationService.isCurrentDevice(userPrincipal)) {
                 throw new BadCredentialsException("Device registration is no longer valid");
             }
@@ -204,6 +223,9 @@ public class AuthenticationService {
                 throw new DisabledException("Account is disabled or suspended");
             }
         }
+
+        userPrincipal.setSessionId(tokenPrincipal.getSessionId());
+        userPrincipal.setUserSessionEpoch(tokenPrincipal.getUserSessionEpoch());
 
         // Generate new tokens
         String newAccessToken = jwtAuthenticationService.generateAccessToken(userPrincipal);
@@ -301,8 +323,9 @@ public class AuthenticationService {
      * @param userId user ID
      */
     @Transactional
-    public void logout(String userId) {
-        throw new UnsupportedOperationException("Token revocation is not available");
+    public void logout(TollUserPrincipal principal) {
+        if (principal == null) throw new BadCredentialsException("Authentication required");
+        sessionRevocationService.revoke(principal.getSessionId());
     }
 
     /**
@@ -316,7 +339,7 @@ public class AuthenticationService {
     public void changePassword(String userId, String currentPassword, String newPassword) {
         log.debug("Password change request for user: {}", userId);
 
-        User user = userRepository.findById(userId)
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BadCredentialsException("User not found"));
 
         // Verify current password
@@ -327,27 +350,10 @@ public class AuthenticationService {
         // Update password
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
+        passwordResetTokens.invalidateForUser(userId, LocalDateTime.now(java.time.ZoneOffset.UTC));
+        sessionRevocationService.revokeAllUserSessions(userId);
 
         log.info("Password changed successfully for user: {}", userId);
-    }
-
-    /**
-     * Request password reset
-     * @param email user email
-     */
-    @Transactional
-    public void requestPasswordReset(String email) {
-        throw new UnsupportedOperationException("Password reset is not available");
-    }
-
-    /**
-     * Reset password with token
-     * @param token reset token
-     * @param newPassword new password
-     */
-    @Transactional
-    public void resetPassword(String token, String newPassword) {
-        throw new UnsupportedOperationException("Password reset is not available");
     }
 
     /**

@@ -69,6 +69,9 @@ public class TollController {
                     .findFirst();
                 
                 if (existingTransaction.isPresent()) {
+                    if (!request.getVehicleId().equals(existingTransaction.get().getVehicleId())) {
+                        throw new IllegalArgumentException("Route segment does not belong to vehicle: " + request.getVehicleId());
+                    }
                     transaction = tollCalculationService.recalculateToll(existingTransaction.get().getTransactionId());
                     log.info("Recalculated toll for existing transaction: {}", transaction.getTransactionId());
                 } else {
@@ -98,7 +101,7 @@ public class TollController {
      * Estimate toll for an active route segment
      */
     @PostMapping("/estimate")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('USER') or hasRole('SYSTEM')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SYSTEM') or (hasRole('USER') and @paymentAuthorizationService.canAccessVehicle(authentication, #request.vehicleId))")
     public ResponseEntity<TollCalculationResponse> estimateToll(
             @Valid @RequestBody TollEstimateRequest request) {
         
@@ -145,7 +148,7 @@ public class TollController {
      * Get toll transaction history with filtering and pagination
      */
     @PostMapping("/history")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('USER')")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccessVehicle(authentication, #request.vehicleId))")
     public ResponseEntity<TollTransactionHistoryResponse> getTransactionHistory(
             @Valid @RequestBody TollTransactionHistoryRequest request) {
         
@@ -224,7 +227,7 @@ public class TollController {
      * Get transaction details by ID
      */
     @GetMapping("/transaction/{transactionId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('USER')")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccess(authentication, #transactionId))")
     public ResponseEntity<TollCalculationResponse> getTransactionDetails(
             @PathVariable UUID transactionId) {
         
@@ -251,7 +254,7 @@ public class TollController {
      * Get current active trip toll estimate for a vehicle
      */
     @GetMapping("/active-trip/{vehicleId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('USER')")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccessVehicle(authentication, #vehicleId))")
     public ResponseEntity<TollCalculationResponse> getActiveTripEstimate(
             @PathVariable String vehicleId) {
         
@@ -297,7 +300,7 @@ public class TollController {
      * Get toll summary for a vehicle in a time period
      */
     @GetMapping("/summary/{vehicleId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('USER')")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccessVehicle(authentication, #vehicleId))")
     public ResponseEntity<TollCalculationService.TollCalculationSummary> getTollSummary(
             @PathVariable String vehicleId,
             @RequestParam LocalDateTime startDate,
@@ -343,7 +346,7 @@ public class TollController {
      * Get recent transactions for a vehicle
      */
     @GetMapping("/recent/{vehicleId}")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('USER')")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccessVehicle(authentication, #vehicleId))")
     public ResponseEntity<List<TollTransactionHistoryResponse.TollTransactionSummary>> getRecentTransactions(
             @PathVariable String vehicleId,
             @RequestParam(defaultValue = "10") @Min(1) @Max(50) int limit) {

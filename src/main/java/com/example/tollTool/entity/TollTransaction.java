@@ -18,7 +18,9 @@ import java.util.UUID;
  * Maps to the toll_transactions table with payment status tracking and audit trail.
  */
 @Entity
-@Table(name = "toll_transactions", indexes = {
+@Table(name = "toll_transactions", uniqueConstraints = {
+    @UniqueConstraint(name = "uk_toll_transactions_route_segment", columnNames = "route_segment_id")
+}, indexes = {
     @Index(name = "idx_toll_transactions_vehicle_time", columnList = "vehicleId, transactionTime"),
     @Index(name = "idx_toll_transactions_status", columnList = "paymentStatus"),
     @Index(name = "idx_toll_transactions_route_segment", columnList = "routeSegmentId"),

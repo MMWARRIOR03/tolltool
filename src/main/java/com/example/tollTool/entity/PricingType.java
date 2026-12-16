@@ -7,6 +7,7 @@ public enum PricingType {
     FLAT_RATE("Flat Rate"),
     DISTANCE_BASED("Distance Based"),
     TIME_BASED("Time Based"),
+    TRAFFIC_BASED("Legacy Traffic Based"),
     VEHICLE_TYPE_BASED("Vehicle Type Based"),
     DYNAMIC("Dynamic Pricing"),
     CONGESTION_BASED("Congestion Based"),

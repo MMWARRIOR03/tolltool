@@ -80,6 +80,7 @@ public class JwtAuthenticationService {
      * @return JWT token string
      */
     public String generateAccessToken(TollUserPrincipal userPrincipal) {
+        if (userPrincipal.getSessionId() == null) userPrincipal.setSessionId(java.util.UUID.randomUUID());
         Instant now = Instant.now();
         Instant expiryDate = now.plus(jwtExpirationMs, ChronoUnit.MILLIS);
 
@@ -94,6 +95,8 @@ public class JwtAuthenticationService {
                 .claim("lastName", userPrincipal.getLastName())
                 .claim("authorities", authorities)
                 .claim("userType", userPrincipal.getUserType())
+                .claim("sessionId", userPrincipal.getSessionId().toString())
+                .claim("userSessionEpoch", userPrincipal.getUserSessionEpoch() == null ? null : userPrincipal.getUserSessionEpoch().toString())
                 .claim("vehicleId", userPrincipal.getVehicleId())
                 .claim("deviceCredentialVersion", userPrincipal.getDeviceCredentialVersion())
                 .claim("verified", userPrincipal.isFullyVerified())
@@ -347,12 +350,15 @@ public class JwtAuthenticationService {
      * @return refresh token string
      */
     public String generateRefreshToken(TollUserPrincipal userPrincipal) {
+        if (userPrincipal.getSessionId() == null) userPrincipal.setSessionId(java.util.UUID.randomUUID());
         Instant now = Instant.now();
         Instant expiryDate = now.plus(refreshTokenExpirationMs, ChronoUnit.MILLIS);
 
         return Jwts.builder()
                 .subject(userPrincipal.getUserId())
                 .claim("tokenType", "refresh")
+                .claim("sessionId", userPrincipal.getSessionId().toString())
+                .claim("userSessionEpoch", userPrincipal.getUserSessionEpoch() == null ? null : userPrincipal.getUserSessionEpoch().toString())
                 .claim("userType", userPrincipal.getUserType())
                 .claim("vehicleId", userPrincipal.getVehicleId())
                 .claim("deviceCredentialVersion", userPrincipal.getDeviceCredentialVersion())
@@ -580,6 +586,10 @@ public class JwtAuthenticationService {
                     .claim("lastName", lastName)
                     .claim("authorities", authorities)
                     .claim("userType", userType)
+                    .claim("sessionId", claims.get("sessionId", String.class))
+                    .claim("userSessionEpoch", claims.get("userSessionEpoch", String.class))
+                    .claim("vehicleId", claims.get("vehicleId", String.class))
+                    .claim("deviceCredentialVersion", claims.get("deviceCredentialVersion", String.class))
                     .claim("verified", verified != null ? verified : false)
                     .issuer(jwtIssuer)
                     .issuedAt(Date.from(now))
@@ -720,6 +730,8 @@ public class JwtAuthenticationService {
             String userType = claims.get("userType", String.class);
             String vehicleId = claims.get("vehicleId", String.class);
             String deviceCredentialVersion = claims.get("deviceCredentialVersion", String.class);
+            String sessionId = claims.get("sessionId", String.class);
+            String userSessionEpoch = claims.get("userSessionEpoch", String.class);
             Boolean verified = claims.get("verified", Boolean.class);
 
             if (userId == null || userId.trim().isEmpty()) {
@@ -792,6 +804,8 @@ public class JwtAuthenticationService {
             return TollUserPrincipal.builder()
                     .userId(userId)
                     .vehicleId(vehicleId)
+                    .sessionId(sessionId == null ? null : java.util.UUID.fromString(sessionId))
+                    .userSessionEpoch(userSessionEpoch == null ? null : java.util.UUID.fromString(userSessionEpoch))
                     .deviceCredentialVersion(deviceCredentialVersion)
                     .email(email)
                     .firstName(firstName)

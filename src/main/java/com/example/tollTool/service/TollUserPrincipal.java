@@ -26,6 +26,12 @@ public class TollUserPrincipal implements UserDetails {
     private String vehicleId;
     @JsonIgnore
     @ToString.Exclude
+    private java.util.UUID sessionId;
+    @JsonIgnore
+    @ToString.Exclude
+    private java.util.UUID userSessionEpoch;
+    @JsonIgnore
+    @ToString.Exclude
     private String deviceCredentialVersion;
     private String email;
     private String firstName;

@@ -4,6 +4,7 @@ import com.example.tollTool.service.JwtAuthenticationService;
 import com.example.tollTool.service.SecurityLoggingService;
 import com.example.tollTool.service.TollUserPrincipal;
 import com.example.tollTool.service.ValidationResult;
+import com.example.tollTool.service.SessionRevocationService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,6 +37,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtAuthenticationService jwtAuthenticationService;
     private final SecurityLoggingService securityLoggingService;
+    private final SessionRevocationService sessionRevocationService;
+
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request, 
@@ -81,6 +88,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (validation.isValid() && !jwtAuthenticationService.isRefreshToken(jwt)) {
                     // Create user principal from token
                     TollUserPrincipal userPrincipal = jwtAuthenticationService.createUserPrincipalFromToken(jwt);
+                    if (sessionRevocationService.isRevoked(userPrincipal)) {
+                        throw new org.springframework.security.authentication.BadCredentialsException("Session is revoked or missing");
+                    }
                     
                     // Update request context with user information
                     MDC.put("userId", userPrincipal.getUserId());

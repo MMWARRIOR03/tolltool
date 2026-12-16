@@ -358,7 +358,7 @@ class TollCalculationServiceTest {
         UUID routeSegmentId = testRouteSegment.getSegmentId();
         String vehicleId = testRouteSegment.getVehicleId();
         
-        when(routeSegmentRepository.findById(routeSegmentId))
+        when(routeSegmentRepository.findByIdForUpdate(routeSegmentId))
                 .thenReturn(Optional.of(testRouteSegment));
         when(tollZoneRepository.findById(testRouteSegment.getTollZoneId()))
                 .thenReturn(Optional.of(testTollZone));
@@ -400,7 +400,7 @@ class TollCalculationServiceTest {
         UUID routeSegmentId = UUID.randomUUID();
         String vehicleId = "TEST_VEHICLE_001";
         
-        when(routeSegmentRepository.findById(routeSegmentId))
+        when(routeSegmentRepository.findByIdForUpdate(routeSegmentId))
                 .thenReturn(Optional.empty());
 
         // Act & Assert
@@ -417,7 +417,7 @@ class TollCalculationServiceTest {
         UUID routeSegmentId = testRouteSegment.getSegmentId();
         String wrongVehicleId = "WRONG_VEHICLE_001";
         
-        when(routeSegmentRepository.findById(routeSegmentId))
+        when(routeSegmentRepository.findByIdForUpdate(routeSegmentId))
                 .thenReturn(Optional.of(testRouteSegment));
 
         // Act & Assert

@@ -50,8 +50,6 @@ class DeviceCredentialIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String access = auth.get("accessToken").asText();
         String refresh = auth.get("refreshToken").asText();
-        mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + access))
-                .andExpect(status().isNotImplemented());
         mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of("refreshToken", refresh))))
                 .andExpect(status().isOk());
@@ -69,6 +67,17 @@ class DeviceCredentialIntegrationTest extends BaseIntegrationTest {
                 .content(mapper.writeValueAsString(Map.of("batchId", "batch-1", "locationUpdates", List.of(good, wrongVehicle)))))
                 .andExpect(status().isForbidden());
         gps(access, good).andExpect(status().isOk());
+
+        mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + access))
+                .andExpect(status().isOk());
+        gps(access, good).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("refreshToken", refresh))))
+                .andExpect(status().isUnauthorized());
+        JsonNode newSession = mapper.readTree(authenticate("VEHICLE_DEVICE_TEST", "DEVICE_TEST", SECRET)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        access = newSession.get("accessToken").asText();
+        refresh = newSession.get("refreshToken").asText();
 
         provision(adminToken, ROTATED);
         gps(access, good).andExpect(status().isForbidden());

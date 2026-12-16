@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -64,6 +65,7 @@ public class UserController {
      * Get user account information
      */
     @GetMapping("/{userId}/account")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Get user account information", 
                description = "Retrieve detailed account information including balance and profile")
     @ApiResponses(value = {
@@ -93,6 +95,7 @@ public class UserController {
      * Update user account information
      */
     @PutMapping("/{userId}/account")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Update user account information", 
                description = "Update user profile information and settings")
     @ApiResponses(value = {
@@ -125,6 +128,7 @@ public class UserController {
      * Get current trip status for a user's vehicle
      */
     @GetMapping("/{userId}/vehicles/{vehicleId}/current-trip")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Get current trip status", 
                description = "Get real-time status of ongoing trip including estimated toll charges")
     @ApiResponses(value = {
@@ -156,6 +160,7 @@ public class UserController {
      * Get trip history for a user
      */
     @PostMapping("/{userId}/trip-history")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Get trip history", 
                description = "Retrieve paginated trip history with filtering options")
     @ApiResponses(value = {
@@ -187,6 +192,7 @@ public class UserController {
      * Get trip history with GET method (for simple queries)
      */
     @GetMapping("/{userId}/trip-history")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Get trip history (simple)", 
                description = "Retrieve trip history with basic query parameters")
     @ApiResponses(value = {
@@ -229,6 +235,7 @@ public class UserController {
      * Top up account balance
      */
     @PostMapping("/{userId}/balance/top-up")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Top up account balance", 
                description = "Add money to user account balance using various payment methods")
     @ApiResponses(value = {
@@ -268,6 +275,7 @@ public class UserController {
      * Get account balance
      */
     @GetMapping("/{userId}/balance")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Get account balance", 
                description = "Retrieve current account balance")
     @ApiResponses(value = {
@@ -306,6 +314,7 @@ public class UserController {
      * Check low balance status
      */
     @GetMapping("/{userId}/balance/low-balance-check")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Check low balance status", 
                description = "Check if user account balance is below threshold")
     @ApiResponses(value = {
@@ -371,6 +380,7 @@ public class UserController {
      * Register FCM token for push notifications
      */
     @PostMapping("/{userId}/fcm-token")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Register FCM token", 
                description = "Register Firebase Cloud Messaging token for push notifications")
     @ApiResponses(value = {
@@ -409,6 +419,7 @@ public class UserController {
      * Unregister FCM token
      */
     @DeleteMapping("/{userId}/fcm-token")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and #userId == principal.userId)")
     @Operation(summary = "Unregister FCM token", 
                description = "Remove FCM token to stop push notifications")
     @ApiResponses(value = {

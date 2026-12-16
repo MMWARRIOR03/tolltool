@@ -368,18 +368,35 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         // 3. Test token refresh
-        mockMvc.perform(post("/api/auth/refresh")
+        MvcResult refreshedSession = mockMvc.perform(post("/api/auth/refresh")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(java.util.Map.of("refreshToken", refreshToken))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").exists())
-                .andExpect(jsonPath("$.refreshToken").exists());
+                .andExpect(jsonPath("$.refreshToken").exists()).andReturn();
 
         // 4. Test refresh with invalid token
         mockMvc.perform(post("/api/auth/refresh")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(java.util.Map.of("refreshToken", "invalid.refresh.token"))))
                 .andExpect(status().isUnauthorized());
+
+        MvcResult anotherLogin = mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk()).andReturn();
+        String otherAccess = objectMapper.readTree(anotherLogin.getResponse().getContentAsString()).get("accessToken").asText();
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/auth/profile").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized());
+        String refreshedAccess = objectMapper.readTree(refreshedSession.getResponse().getContentAsString()).get("accessToken").asText();
+        mockMvc.perform(get("/api/auth/profile").header("Authorization", "Bearer " + refreshedAccess))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("refreshToken", refreshToken))))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/auth/profile").header("Authorization", "Bearer " + otherAccess))
+                .andExpect(status().isOk());
     }
 
     @Test

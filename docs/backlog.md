@@ -10,7 +10,7 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 - [x] Restore full clean test compilation.
 - [x] Establish repeatable unit, Docker-backed and broad functional test commands; record the failing acceptance check.
 - [x] Resolve the GPS history authorization mismatch with an ownership check.
-- [ ] Resolve the remaining broad functional failure: automatic toll transaction creation.
+- [x] Connect the service-level zone-exit acceptance path to automatic toll transaction creation; verify repeat calculation, concurrent calculation, and rollback/retry.
 - [ ] Repair performance-test authentication, registration and device fixtures before using them to measure load.
 - [x] Verify startup and health against local infrastructure; document the outcome.
 - [x] Verify the PostGIS initialization script with a fresh disposable database volume.
@@ -22,32 +22,54 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 
 - [ ] Validate device credentials, vehicle binding and credential rotation across the full suite and migrated databases.
 - [ ] Validate production secret configuration, rate limiting and operational endpoint restrictions in the intended deployment.
-- [ ] Implement token revocation and password recovery; the incomplete endpoints currently return HTTP 501.
+- [x] Revoke the current login session's access and refresh tokens on logout; test user and device sessions.
+- [x] Restrict account, payment and toll transaction endpoints to their owner or an administrator; test signed-token access.
+- [x] Implement mock-backed password recovery with hashed, expiring, single-use tokens and revoke user sessions on password reset or change; test concurrent token use.
+- [ ] Replace mock password delivery with a real provider, add token cleanup, and validate deployment configuration.
+- [ ] Define retention and cleanup for durable revoked-session records and validate deployment/database failure behavior.
 - [ ] Establish trusted administrator provisioning and rotate old signing keys during deployment.
 - [ ] Validate V16's known-password sample-account safeguard as part of a complete migration strategy; inspect other sample and weak credentials.
 
 ## Phase 3: database
 
 - [ ] Reconcile migrations and entities, test PostGIS setup and establish a safe upgrade path; see [migration recovery](migration-recovery.md).
-- [ ] Add database constraints for transaction and GPS update deduplication.
+- [x] Exercise experimental legacy zone, toll, pricing and unambiguous-user conversions on disposable PostGIS databases; retain original mappings and reject data requiring reconciliation.
+- [x] Test experimental fresh and exact-V2 migration bundles with a single Flyway history on disposable databases; retain V1/V2 checksums and reject incompatible histories.
+- [x] Configure a fresh Flyway chain for Docker, production and an opt-in fresh-local profile; test first-start migration and rejection of existing schemas without history.
+- [x] Rehearse a PostgreSQL dump and restore of a disposable V2 database, then migrate the restored copy without modifying the source.
+- [x] Inventory the local Hibernate-created database and rehearse V14–V19 on a restored temporary copy, preserving its audit records.
+- [ ] Design and validate Flyway adoption for the local Hibernate-created schema without discarding audit records; direct SQL rehearsal is not a migration strategy.
+- [ ] Review and validate existing-database upgrades, including schemas beyond V2, ownership and pricing reconciliation, and backup/restore.
+- [x] Add and test a one-transaction-per-segment database constraint; V17 deliberately refuses existing duplicates rather than deleting financial records.
+- [ ] Reconcile existing duplicate transactions and add database protection for GPS update deduplication.
 - [ ] Define location retention and archival requirements.
 
 ## Phase 4: toll flow
 
-- [ ] Connect zone exits to toll calculation using one clearly defined processing path.
-- [ ] Ensure transaction creation and event delivery are reliable and idempotent.
-- [ ] Restore HTTP-level journey, dynamic pricing, fleet and payment workflow coverage from the outdated workflow tests once those contracts are implemented.
+- [x] Connect GPS service zone exits to toll calculation and verify the service-level path.
+- [ ] Reconcile existing duplicates and verify all transaction creation paths and event delivery are reliable and idempotent; a database uniqueness constraint has been added and tested.
+- [x] Exercise owner-authorized payment processing and history over HTTP for the service-level GPS journey.
+- [ ] Restore the remaining HTTP-level journey, dynamic pricing and fleet coverage from the outdated workflow tests once those contracts are implemented.
+- [ ] Align history summaries and pagination with all requested filters and test edge cases.
 - [ ] Verify the full entry-to-transaction flow, including duplicate delivery.
 
 ## Phase 5: payments
 
 - [ ] Decide the wallet and gateway accounting model and implement balance handling as applicable.
 - [ ] Replace simulated gateway results with a sandbox integration.
+- [x] Disable simulated toll payments and top-ups by default and keep raw card number and CVV out of request serialization and `toString`.
+- [x] Exercise the service-level GPS-to-mock-payment and refund path with deterministic mock outcomes.
+- [x] Test successful and declined mock top-ups and protect concurrent balance updates from being lost.
+- [ ] Add durable top-up records and request idempotency; repeated top-up requests are not yet deduplicated.
 - [ ] Implement safe retries, idempotency, refunds and reconciliation; test failure cases.
 
 ## Phase 6: GPS and fraud
 
-- [ ] Calculate travelled distance from valid points and deduplicate offline replays.
+- [x] Route batch GPS updates through the same device validation, fraud and journey-processing path as individual updates; focused service and controller tests pass.
+
+- [x] Sum accepted GPS points for the service-level route distance and hold fraud-flagged journeys for review without automatically charging them.
+- [ ] Support safe, deduplicated offline replay and verify distance and review behavior for gaps, boundary cases and device failures.
+- [ ] Build the operator review workflow for fraud-flagged journeys and tune false positives with representative traces.
 - [ ] Stabilize boundary transitions and validate fraud rules with representative traces.
 
 ## Phase 7: operations and integrations

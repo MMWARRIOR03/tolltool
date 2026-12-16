@@ -71,6 +71,7 @@ class TollTransactionRepositoryTest {
     private Vehicle testVehicle;
     private TollZone testTollZone;
     private RouteSegment testRouteSegment;
+    private RouteSegment secondRouteSegment;
     private TollTransaction testTransaction;
 
     @BeforeEach
@@ -119,6 +120,11 @@ class TollTransactionRepositoryTest {
         // Note: In a real test, you would need to set up the GPS points
         // For this test, we'll assume the database setup handles the geometry
         testRouteSegment = routeSegmentRepository.save(testRouteSegment);
+        secondRouteSegment = routeSegmentRepository.save(RouteSegment.builder()
+                .vehicleId(testVehicle.getVehicleId()).tollZoneId(testTollZone.getZoneId())
+                .entryPoint(geometry.createPoint(new Coordinate(77.05, 28.05)))
+                .entryTime(LocalDateTime.now().minusMinutes(60)).exitTime(LocalDateTime.now().minusMinutes(40))
+                .distanceKm(BigDecimal.TEN).status(SegmentStatus.COMPLETED).build());
 
         // Create test toll transaction
         testTransaction = TollTransaction.builder()
@@ -166,7 +172,7 @@ class TollTransactionRepositoryTest {
         // Create another transaction for the same vehicle
         TollTransaction anotherTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)
@@ -196,7 +202,7 @@ class TollTransactionRepositoryTest {
         
         TollTransaction pendingTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)
@@ -242,7 +248,7 @@ class TollTransactionRepositoryTest {
         
         TollTransaction pendingTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)
@@ -273,7 +279,7 @@ class TollTransactionRepositoryTest {
         
         TollTransaction anotherTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)
@@ -304,7 +310,7 @@ class TollTransactionRepositoryTest {
         
         TollTransaction recentTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)
@@ -337,7 +343,7 @@ class TollTransactionRepositoryTest {
         // Save transaction with low fraud score
         TollTransaction lowRiskTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)
@@ -369,7 +375,7 @@ class TollTransactionRepositoryTest {
         // Save non-disputed transaction
         TollTransaction normalTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)
@@ -400,7 +406,7 @@ class TollTransactionRepositoryTest {
         // Save newer transaction
         TollTransaction newerTransaction = TollTransaction.builder()
                 .vehicleId(testVehicle.getVehicleId())
-                .routeSegmentId(testRouteSegment.getSegmentId())
+                .routeSegmentId(secondRouteSegment.getSegmentId())
                 .tollZoneId(testTollZone.getZoneId())
                 .baseAmount(BigDecimal.valueOf(100.00))
                 .dynamicMultiplier(BigDecimal.ONE)

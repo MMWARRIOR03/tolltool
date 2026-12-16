@@ -211,6 +211,7 @@ public class UserService {
     /**
      * Get trip history for a user
      */
+    @Transactional(readOnly = true)
     public TripHistoryResponse getTripHistory(String userId, TripHistoryRequest request) {
         log.debug("Getting trip history for user: {} with filters: {}", userId, request);
 
@@ -218,10 +219,15 @@ public class UserService {
         request.setDefaultDateRange();
 
         // Create pageable
+        String sortField = switch (request.getValidSortBy()) {
+            case "entryTime" -> "routeSegment.entryTime";
+            case "exitTime" -> "routeSegment.exitTime";
+            default -> request.getValidSortBy();
+        };
         Sort sort = Sort.by(
                 "desc".equalsIgnoreCase(request.getSortDirection()) ? 
                         Sort.Direction.DESC : Sort.Direction.ASC,
-                request.getValidSortBy()
+                sortField
         );
         Pageable pageable = PageRequest.of(request.getPage(), request.getSize(), sort);
 
@@ -253,13 +259,23 @@ public class UserService {
         }
 
         // Get transactions with filters
-        Page<TollTransaction> transactionPage = tollTransactionRepository
-                .findUserTripHistory(userVehicleIds, request.getStartDate(), request.getEndDate(),
-                        request.getMinDistance(), request.getMaxDistance(),
-                        request.getMinAmount(), request.getMaxAmount(),
-                        request.getTollZoneId(), request.getIncludeDisputed(),
-                        request.getIncludeRefunded(), request.getIncludeFailed(),
-                        pageable);
+        List<String> selectedVehicleIds = userVehicleIds;
+        UUID zoneId = request.getTollZoneId() == null ? null : UUID.fromString(request.getTollZoneId());
+        Page<TollTransaction> transactionPage = tollTransactionRepository.findAll((root, query, cb) -> {
+            var filters = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
+            filters.add(root.get("vehicleId").in(selectedVehicleIds));
+            filters.add(cb.greaterThanOrEqualTo(root.get("transactionTime"), request.getStartDate()));
+            filters.add(cb.lessThanOrEqualTo(root.get("transactionTime"), request.getEndDate()));
+            if (request.getMinDistance() != null) filters.add(cb.greaterThanOrEqualTo(root.get("distanceKm"), request.getMinDistance()));
+            if (request.getMaxDistance() != null) filters.add(cb.lessThanOrEqualTo(root.get("distanceKm"), request.getMaxDistance()));
+            if (request.getMinAmount() != null) filters.add(cb.greaterThanOrEqualTo(root.get("totalAmount"), request.getMinAmount()));
+            if (request.getMaxAmount() != null) filters.add(cb.lessThanOrEqualTo(root.get("totalAmount"), request.getMaxAmount()));
+            if (zoneId != null) filters.add(cb.equal(root.get("tollZoneId"), zoneId));
+            if (!Boolean.TRUE.equals(request.getIncludeDisputed())) filters.add(cb.isFalse(root.get("isDisputed")));
+            if (!Boolean.TRUE.equals(request.getIncludeRefunded())) filters.add(cb.notEqual(root.get("paymentStatus"), PaymentStatus.REFUNDED));
+            if (!Boolean.TRUE.equals(request.getIncludeFailed())) filters.add(cb.notEqual(root.get("paymentStatus"), PaymentStatus.FAILED));
+            return cb.and(filters.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        }, pageable);
 
         // Map to response DTOs
         List<TripHistoryResponse.TripHistoryItem> tripItems = transactionPage.getContent()
@@ -290,7 +306,7 @@ public class UserService {
     public AccountBalanceTopUpResponse topUpBalance(String userId, AccountBalanceTopUpRequest request) {
         log.info("Processing balance top-up for user: {}, amount: {}", userId, request.getAmount());
 
-        User user = userRepository.findById(userId)
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
 
         if (!user.isActive()) {

@@ -42,6 +42,7 @@ public class PaymentController {
      * Process payment for a toll transaction
      */
     @PostMapping("/process/{transactionId}")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccess(authentication, #transactionId))")
     public CompletableFuture<ResponseEntity<PaymentProcessResponse>> processPayment(
             @PathVariable UUID transactionId) {
         
@@ -76,6 +77,7 @@ public class PaymentController {
      * Get payment status for a transaction
      */
     @GetMapping("/status/{transactionId}")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccess(authentication, #transactionId))")
     public ResponseEntity<PaymentStatusResponse> getPaymentStatus(
             @PathVariable UUID transactionId) {
         
@@ -185,6 +187,7 @@ public class PaymentController {
      * Track payment status for a transaction
      */
     @PostMapping("/track/{transactionId}")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccess(authentication, #transactionId))")
     public CompletableFuture<ResponseEntity<PaymentStatusResponse>> trackPaymentStatus(
             @PathVariable UUID transactionId) {
         
@@ -280,6 +283,7 @@ public class PaymentController {
      * Get payment history for a vehicle
      */
     @GetMapping("/history/{vehicleId}")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal instanceof T(com.example.tollTool.service.TollUserPrincipal) and @vehicleRepository.existsByVehicleIdAndOwnerId(#vehicleId, principal.userId))")
     public ResponseEntity<TollTransactionHistoryResponse> getPaymentHistory(
             @PathVariable String vehicleId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
@@ -361,6 +365,7 @@ public class PaymentController {
      * Get payment transaction details
      */
     @GetMapping("/transaction/{transactionId}")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccess(authentication, #transactionId))")
     public ResponseEntity<PaymentTransactionDetails> getPaymentTransactionDetails(
             @PathVariable UUID transactionId) {
         

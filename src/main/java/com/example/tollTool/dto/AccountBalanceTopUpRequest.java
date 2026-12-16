@@ -6,6 +6,8 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.math.BigDecimal;
 
@@ -39,6 +41,8 @@ public class AccountBalanceTopUpRequest {
 
     // Credit card specific fields
     @Size(max = 20, message = "Card number cannot exceed 20 characters")
+    @ToString.Exclude
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String cardNumber;
 
     @Size(max = 50, message = "Card holder name cannot exceed 50 characters")
@@ -49,6 +53,8 @@ public class AccountBalanceTopUpRequest {
 
     @Size(min = 3, max = 4, message = "CVV must be 3 or 4 digits")
     @Pattern(regexp = "^[0-9]{3,4}$", message = "CVV must contain only digits")
+    @ToString.Exclude
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String cvv;
 
     // FASTag specific fields
@@ -59,6 +65,7 @@ public class AccountBalanceTopUpRequest {
      * Validate payment method specific fields
      */
     public boolean isValidForPaymentMethod() {
+        if (paymentMethod == null) return false;
         switch (paymentMethod) {
             case UPI:
                 return upiId != null && !upiId.trim().isEmpty();

@@ -4,7 +4,10 @@ import com.example.tollTool.dto.AuthenticationRequest;
 import com.example.tollTool.dto.AuthenticationResponse;
 import com.example.tollTool.dto.RefreshTokenRequest;
 import com.example.tollTool.dto.UserRegistrationRequest;
+import com.example.tollTool.dto.PasswordResetRequest;
+import com.example.tollTool.dto.ChangePasswordRequest;
 import com.example.tollTool.service.AuthenticationService;
+import com.example.tollTool.service.PasswordRecoveryService;
 import com.example.tollTool.service.TollUserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -29,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthenticationService authenticationService;
+    private final PasswordRecoveryService passwordRecoveryService;
 
     /**
      * Authenticate user and return JWT tokens
@@ -98,13 +102,14 @@ public class AuthController {
      * @return success response
      */
     @PostMapping("/logout")
-    @Operation(summary = "User logout", description = "Token revocation is not yet available")
+    @Operation(summary = "User logout", description = "Revoke the current access and refresh token session")
     @ApiResponses(value = {
-        @ApiResponse(responseCode = "501", description = "Token revocation is not available"),
+        @ApiResponse(responseCode = "200", description = "Session revoked"),
         @ApiResponse(responseCode = "401", description = "User not authenticated")
     })
     public ResponseEntity<String> logout(@AuthenticationPrincipal TollUserPrincipal userPrincipal) {
-        return ResponseEntity.status(501).body("Token revocation is not available");
+        authenticationService.logout(userPrincipal);
+        return ResponseEntity.ok("Session revoked");
     }
 
     /**
@@ -187,8 +192,7 @@ public class AuthController {
 
     /**
      * Change user password
-     * @param currentPassword current password
-     * @param newPassword new password
+     * @param request current and new passwords
      * @param userPrincipal the authenticated user
      * @return success response
      */
@@ -200,13 +204,12 @@ public class AuthController {
         @ApiResponse(responseCode = "401", description = "User not authenticated")
     })
     public ResponseEntity<String> changePassword(
-            @RequestParam String currentPassword,
-            @RequestParam String newPassword,
+            @Valid @RequestBody ChangePasswordRequest request,
             @AuthenticationPrincipal TollUserPrincipal userPrincipal) {
         
         log.info("Password change request for user: {}", userPrincipal.getUserId());
         
-        authenticationService.changePassword(userPrincipal.getUserId(), currentPassword, newPassword);
+        authenticationService.changePassword(userPrincipal.getUserId(), request.getCurrentPassword(), request.getNewPassword());
         
         log.info("Password changed successfully for user: {}", userPrincipal.getUserId());
         return ResponseEntity.ok("Password changed successfully");
@@ -218,29 +221,32 @@ public class AuthController {
      * @return success response
      */
     @PostMapping("/forgot-password")
-    @Operation(summary = "Forgot password", description = "Password reset is not yet available")
+    @Operation(summary = "Forgot password", description = "Request a password reset when delivery is enabled")
     @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Request accepted"),
         @ApiResponse(responseCode = "501", description = "Password reset is not available")
     })
     public ResponseEntity<String> forgotPassword(@RequestParam String email) {
-        return ResponseEntity.status(501).body("Password reset is not available");
+        if (!passwordRecoveryService.isEnabled()) return ResponseEntity.status(501).body("Password reset delivery is not configured");
+        passwordRecoveryService.request(email);
+        return ResponseEntity.ok("If the account exists, reset instructions have been sent");
     }
 
     /**
      * Reset password with token
-     * @param token reset token
-     * @param newPassword new password
+     * @param request reset token and new password
      * @return success response
      */
     @PostMapping("/reset-password")
-    @Operation(summary = "Reset password", description = "Password reset is not yet available")
+    @Operation(summary = "Reset password", description = "Redeem a single-use password reset token")
     @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Password reset successfully"),
+        @ApiResponse(responseCode = "401", description = "Invalid, expired or used token"),
         @ApiResponse(responseCode = "501", description = "Password reset is not available")
     })
-    public ResponseEntity<String> resetPassword(
-            @RequestParam String token,
-            @RequestParam String newPassword) {
-        
-        return ResponseEntity.status(501).body("Password reset is not available");
+    public ResponseEntity<String> resetPassword(@Valid @RequestBody PasswordResetRequest request) {
+        if (!passwordRecoveryService.isEnabled()) return ResponseEntity.status(501).body("Password reset delivery is not configured");
+        passwordRecoveryService.reset(request.getToken(), request.getNewPassword());
+        return ResponseEntity.ok("Password reset successfully");
     }
 }

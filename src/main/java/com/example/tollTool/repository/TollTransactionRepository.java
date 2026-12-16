@@ -4,6 +4,7 @@ import com.example.tollTool.entity.TollTransaction;
 import com.example.tollTool.entity.PaymentStatus;
 import com.example.tollTool.entity.PaymentMethod;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -21,7 +22,7 @@ import java.util.stream.Collectors;
  * Provides custom query methods for transaction management, payment tracking, and reporting.
  */
 @Repository
-public interface TollTransactionRepository extends JpaRepository<TollTransaction, UUID> {
+public interface TollTransactionRepository extends JpaRepository<TollTransaction, UUID>, JpaSpecificationExecutor<TollTransaction> {
 
     /**
      * Find all transactions for a specific vehicle
@@ -373,37 +374,6 @@ public interface TollTransactionRepository extends JpaRepository<TollTransaction
      */
     long countByPaymentStatusInAndCreatedAtAfter(List<PaymentStatus> paymentStatuses, LocalDateTime createdAfter);
 
-    /**
-     * Find transaction history with filtering and pagination
-     * @param vehicleId the vehicle ID (optional)
-     * @param tollZoneId the toll zone ID (optional)
-     * @param paymentStatuses list of payment statuses (optional)
-     * @param startDate the start date (optional)
-     * @param endDate the end date (optional)
-     * @param includeDisputed whether to include disputed transactions
-     * @param includeHighFraudRisk whether to include high fraud risk transactions
-     * @param pageable pagination information
-     * @return page of transactions matching criteria
-     */
-    @Query("SELECT t FROM TollTransaction t WHERE " +
-           "(:vehicleId IS NULL OR t.vehicleId = :vehicleId) AND " +
-           "(:tollZoneId IS NULL OR t.tollZoneId = :tollZoneId) AND " +
-           "(:paymentStatuses IS NULL OR t.paymentStatus IN :paymentStatuses) AND " +
-           "(:startDate IS NULL OR t.transactionTime >= :startDate) AND " +
-           "(:endDate IS NULL OR t.transactionTime <= :endDate) AND " +
-           "(:includeDisputed = true OR t.isDisputed = false) AND " +
-           "(:includeHighFraudRisk = true OR t.fraudScore < 0.8)")
-    org.springframework.data.domain.Page<TollTransaction> findTransactionHistory(
-        @Param("vehicleId") String vehicleId,
-        @Param("tollZoneId") UUID tollZoneId,
-        @Param("paymentStatuses") List<PaymentStatus> paymentStatuses,
-        @Param("startDate") LocalDateTime startDate,
-        @Param("endDate") LocalDateTime endDate,
-        @Param("includeDisputed") boolean includeDisputed,
-        @Param("includeHighFraudRisk") boolean includeHighFraudRisk,
-        org.springframework.data.domain.Pageable pageable
-    );
-
     // ===== Dashboard and Monitoring Methods =====
 
     /**
@@ -466,36 +436,6 @@ public interface TollTransactionRepository extends JpaRepository<TollTransaction
                 .build())
             .collect(Collectors.toList());
     }
-
-    /**
-     * Find user trip history with complex filtering
-     */
-    @Query("SELECT t FROM TollTransaction t WHERE " +
-           "t.vehicleId IN :vehicleIds AND " +
-           "(:startDate IS NULL OR t.transactionTime >= :startDate) AND " +
-           "(:endDate IS NULL OR t.transactionTime <= :endDate) AND " +
-           "(:minDistance IS NULL OR t.distanceKm >= :minDistance) AND " +
-           "(:maxDistance IS NULL OR t.distanceKm <= :maxDistance) AND " +
-           "(:minAmount IS NULL OR t.totalAmount >= :minAmount) AND " +
-           "(:maxAmount IS NULL OR t.totalAmount <= :maxAmount) AND " +
-           "(:tollZoneId IS NULL OR t.tollZoneId = :tollZoneId) AND " +
-           "(:includeDisputed = true OR t.isDisputed = false) AND " +
-           "(:includeRefunded = true OR t.paymentStatus != 'REFUNDED') AND " +
-           "(:includeFailed = true OR t.paymentStatus != 'FAILED')")
-    org.springframework.data.domain.Page<TollTransaction> findUserTripHistory(
-        @Param("vehicleIds") List<String> vehicleIds,
-        @Param("startDate") LocalDateTime startDate,
-        @Param("endDate") LocalDateTime endDate,
-        @Param("minDistance") BigDecimal minDistance,
-        @Param("maxDistance") BigDecimal maxDistance,
-        @Param("minAmount") BigDecimal minAmount,
-        @Param("maxAmount") BigDecimal maxAmount,
-        @Param("tollZoneId") String tollZoneId,
-        @Param("includeDisputed") Boolean includeDisputed,
-        @Param("includeRefunded") Boolean includeRefunded,
-        @Param("includeFailed") Boolean includeFailed,
-        org.springframework.data.domain.Pageable pageable
-    );
 
     /**
      * Find transactions by vehicle IDs and date range

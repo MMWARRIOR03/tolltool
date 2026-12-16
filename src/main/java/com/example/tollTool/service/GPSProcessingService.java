@@ -50,6 +50,7 @@ public class GPSProcessingService {
     private final EncryptionService encryptionService;
     private final MetricsService metricsService;
     private final SecurityAuditService securityAuditService;
+    private final TollCalculationService tollCalculationService;
     
     private final GeometryFactory geometryFactory = new GeometryFactory(new PrecisionModel(), 4326);
     
@@ -94,7 +95,12 @@ public class GPSProcessingService {
             
             // Step 3: Get previous location for fraud detection
             LocationData previousLocation = locationDataRepository
-                .findTopByVehicleIdOrderByTimestampDesc(request.getVehicleId());
+                .findTopByVehicleIdAndIsValidTrueOrderByTimestampDesc(request.getVehicleId());
+
+            if (previousLocation != null && !locationData.getTimestamp().isAfter(previousLocation.getTimestamp())) {
+                return LocationUpdateResponse.validationError(request.getVehicleId(),
+                        List.of("Location timestamp must be later than the last accepted update"), List.of());
+            }
             
             // Step 4: Enhanced fraud detection using FraudDetectionService
             try {
@@ -114,13 +120,26 @@ public class GPSProcessingService {
                     }
                 }
             } catch (Exception e) {
-                log.error("Error in fraud detection for vehicle: {}, continuing with location save", request.getVehicleId(), e);
-                // Don't fail the entire operation if fraud detection fails
+                log.error("Error in fraud detection for vehicle: {}; holding the update for review", request.getVehicleId(), e);
+                locationData.setIsValid(false);
             }
             
             // Step 5: Save location data - THIS MUST SUCCEED
             LocationData savedLocation = locationDataRepository.save(locationData);
             log.debug("Location data saved with ID: {}", savedLocation.getLocationId());
+
+            if (!Boolean.TRUE.equals(savedLocation.getIsValid())) {
+                List<RouteSegment> activeSegments = routeSegmentRepository
+                        .findByVehicleIdAndStatus(savedLocation.getVehicleId(), SegmentStatus.ACTIVE);
+                for (RouteSegment segment : activeSegments) {
+                    segment.addFraudFlag("UNTRUSTED_GPS_UPDATE");
+                    segment.setStatus(SegmentStatus.FRAUD_SUSPECTED);
+                }
+                routeSegmentRepository.saveAll(activeSegments);
+                LocationUpdateResponse response = LocationUpdateResponse.success(savedLocation.getLocationId(), savedLocation.getVehicleId(), null);
+                response.setMessage("Location held for review; active journeys will not be billed automatically");
+                return response;
+            }
             
             // Step 6: Cache the latest location data (non-critical, catch errors)
             try {
@@ -130,7 +149,7 @@ public class GPSProcessingService {
                 // Continue processing even if caching fails
             }
             
-            // Step 7: Enhanced toll zone detection and route management (non-critical, catch errors)
+            // Step 7: Zone transitions and toll creation must succeed with the location update.
             TollZoneDetectionResult zoneResult = null;
             try {
                 zoneResult = performEnhancedTollZoneDetectionWithCache(savedLocation, previousLocation);
@@ -139,8 +158,7 @@ public class GPSProcessingService {
                 processRouteEntryExitEvents(savedLocation, zoneResult, previousLocation);
             } catch (Exception e) {
                 log.error("Error in toll zone detection/route processing for vehicle: {}", request.getVehicleId(), e);
-                // Create empty result to avoid null pointer
-                zoneResult = new TollZoneDetectionResult(null, Set.of(), Set.of());
+                throw e;
             }
             
             // Step 9: Record GPS accuracy metrics (non-critical)
@@ -170,7 +188,6 @@ public class GPSProcessingService {
     /**
      * Process multiple location updates in a batch (delegates to BatchLocationDataService)
      */
-    @Transactional
     public List<LocationUpdateResponse> processBatchLocationUpdate(List<LocationUpdateRequest> requests) {
         log.debug("Processing batch location update with {} locations", requests.size());
         
@@ -384,7 +401,7 @@ public class GPSProcessingService {
             
         } catch (Exception e) {
             log.error("Error in enhanced toll zone detection with cache for location: {}", locationData.getLocationId(), e);
-            return new TollZoneDetectionResult(null, Set.of(), Set.of());
+            return performEnhancedTollZoneDetection(locationData, previousLocation);
         }
     }
 
@@ -435,7 +452,7 @@ public class GPSProcessingService {
             
         } catch (Exception e) {
             log.error("Error in enhanced toll zone detection for location: {}", locationData.getLocationId(), e);
-            return new TollZoneDetectionResult(null, Set.of(), Set.of());
+            throw e;
         }
     }
     
@@ -469,6 +486,7 @@ public class GPSProcessingService {
             
         } catch (Exception e) {
             log.error("Error processing route entry/exit events for vehicle: {}", currentLocation.getVehicleId(), e);
+            throw e;
         }
     }
     
@@ -502,6 +520,7 @@ public class GPSProcessingService {
             
         } catch (Exception e) {
             log.error("Error processing zone entry for vehicle {} in zone {}", vehicleId, tollZoneId, e);
+            throw e;
         }
     }
     
@@ -521,9 +540,24 @@ public class GPSProcessingService {
             if (segmentToComplete.isPresent()) {
                 RouteSegment segment = segmentToComplete.get();
                 segment.completeSegment(exitLocation.toPoint(), exitLocation.getTimestamp());
+                List<LocationData> points = locationDataRepository.findByVehicleIdAndTimestampBetween(
+                        vehicleId, segment.getEntryTime(), exitLocation.getTimestamp());
+                if (points.size() < 2 || points.stream().anyMatch(point -> !Boolean.TRUE.equals(point.getIsValid()))) {
+                    throw new IllegalStateException("Route does not have enough trusted GPS points for billing");
+                }
+                double distanceKm = 0;
+                for (int i = 1; i < points.size(); i++) {
+                    distanceKm += points.get(i).calculateDistanceKm(points.get(i - 1));
+                }
+                segment.setDistanceKm(BigDecimal.valueOf(distanceKm));
+                if (segment.getJourneyDurationHours() != null && segment.getJourneyDurationHours() > 0) {
+                    segment.setAverageSpeed(segment.getDistanceKm().divide(
+                            BigDecimal.valueOf(segment.getJourneyDurationHours()), 2, java.math.RoundingMode.HALF_UP));
+                }
                 segment.calculateDataQualityScore();
                 
                 routeSegmentRepository.save(segment);
+                tollCalculationService.calculateTollByIds(vehicleId, segment.getSegmentId());
                 log.info("Vehicle {} exited toll zone {} at {} - Distance: {} km, Duration: {} minutes", 
                     vehicleId, tollZoneId, exitLocation.getTimestamp(),
                     segment.getDistanceKm(), 
@@ -534,6 +568,7 @@ public class GPSProcessingService {
             
         } catch (Exception e) {
             log.error("Error processing zone exit for vehicle {} from zone {}", vehicleId, tollZoneId, e);
+            throw e;
         }
     }
     

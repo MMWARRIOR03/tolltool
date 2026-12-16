@@ -501,6 +501,8 @@ public class DynamicPricingService {
 
     @lombok.Data
     @lombok.Builder
+    @lombok.NoArgsConstructor
+    @lombok.AllArgsConstructor
     public static class PricingMultiplier {
         private UUID tollZoneId;
         private VehicleType vehicleType;

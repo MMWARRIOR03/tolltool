@@ -46,6 +46,7 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "simulationEnabled", true);
         testTransaction = TollTransaction.builder()
             .transactionId(UUID.randomUUID())
             .vehicleId("TEST_VEHICLE_001")
@@ -60,6 +61,59 @@ class PaymentServiceTest {
             .transactionTime(LocalDateTime.now())
             .retryCount(0)
             .build();
+    }
+
+    @Test
+    void simulatedPaymentIsDisabledByDefault() throws Exception {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "simulationEnabled", false);
+        PaymentResult result = paymentService.processPayment(testTransaction).get();
+        assertFalse(result.isSuccess());
+        assertEquals(PaymentStatus.PENDING, testTransaction.getPaymentStatus());
+        verifyNoInteractions(tollTransactionRepository, paymentValidationService);
+    }
+
+    @Test
+    void simulatedTopUpIsDisabledByDefault() {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "simulationEnabled", false);
+        var user = com.example.tollTool.entity.User.builder().userId("USER_TEST").build();
+        var request = com.example.tollTool.dto.AccountBalanceTopUpRequest.builder()
+                .amount(BigDecimal.TEN).paymentMethod(PaymentMethod.UPI).upiId("user@example").build();
+        assertFalse(paymentService.processTopUpPayment(user, request, UUID.randomUUID(), "topup-test").isSuccess());
+    }
+
+    @Test
+    void cardDetailsAreNotSerializedOrLoggedByTheRequest() throws Exception {
+        var request = com.example.tollTool.dto.AccountBalanceTopUpRequest.builder()
+                .cardNumber("4111111111111111").cvv("987").build();
+        String output = request.toString() + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request);
+        assertFalse(output.contains("4111111111111111"));
+        assertFalse(output.contains("987"));
+    }
+
+    @Test
+    void mockDeclineDoesNotCompletePayment() throws Exception {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "mockOutcome", "DECLINED");
+        when(paymentValidationService.validatePayment(any())).thenReturn(PaymentValidationResult.success());
+        PaymentResult result = paymentService.processPayment(testTransaction).get();
+        assertFalse(result.isSuccess());
+        assertNotEquals(PaymentStatus.COMPLETED, testTransaction.getPaymentStatus());
+    }
+
+    @Test
+    void mockRefundUpdatesCompletedTransaction() throws Exception {
+        testTransaction.setPaymentStatus(PaymentStatus.COMPLETED);
+        when(tollTransactionRepository.findById(testTransaction.getTransactionId())).thenReturn(java.util.Optional.of(testTransaction));
+        PaymentResult result = paymentService.processRefund(testTransaction.getTransactionId(), "test refund").get();
+        assertTrue(result.isSuccess());
+        assertEquals(PaymentStatus.REFUNDED, testTransaction.getPaymentStatus());
+        verify(tollTransactionRepository).save(testTransaction);
+    }
+
+    @Test
+    void refundIsDisabledWithoutMockMode() throws Exception {
+        org.springframework.test.util.ReflectionTestUtils.setField(paymentService, "simulationEnabled", false);
+        assertFalse(paymentService.processRefund(testTransaction.getTransactionId(), "test refund").get().isSuccess());
+        verifyNoInteractions(tollTransactionRepository);
     }
 
     @Test

@@ -5,7 +5,9 @@ import com.example.tollTool.entity.SegmentStatus;
 import org.locationtech.jts.geom.Point;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -20,6 +22,10 @@ import java.util.UUID;
  */
 @Repository
 public interface RouteSegmentRepository extends JpaRepository<RouteSegment, UUID> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT rs FROM RouteSegment rs WHERE rs.segmentId = :segmentId")
+    Optional<RouteSegment> findByIdForUpdate(@Param("segmentId") UUID segmentId);
 
     /**
      * Find active route segments for a specific vehicle

@@ -78,6 +78,7 @@ Phase*.docx
 *.sh
 !mvnw
 !scripts/deploy.sh
+!scripts/prepare-recovery-chain.sh
 
 ### Python Test Files ###
 *test*.py

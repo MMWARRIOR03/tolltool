@@ -23,6 +23,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @org.springframework.context.annotation.Import(com.example.tollTool.config.SecurityConfig.class)
 @WebMvcTest(HealthController.class)
 class HealthControllerTest {
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.example.tollTool.service.SessionRevocationService sessionRevocationService;
+
     @MockBean private com.example.tollTool.service.TollUserDetailsService userDetailsService;
     @MockBean private com.example.tollTool.service.JwtAuthenticationService jwtAuthenticationService;
     @MockBean private com.example.tollTool.service.SecurityLoggingService securityLoggingService;

@@ -39,6 +39,10 @@ public class TollCalculationService {
      */
     @Transactional
     public TollTransaction calculateToll(RouteSegment routeSegment) {
+        return calculateToll(routeSegment, true);
+    }
+
+    private TollTransaction calculateToll(RouteSegment routeSegment, boolean persist) {
         log.info("Calculating toll for route segment: {}", routeSegment.getSegmentId());
         
         // Start metrics tracking
@@ -84,12 +88,14 @@ public class TollCalculationService {
         }
         
         // Save transaction
-        TollTransaction savedTransaction = tollTransactionRepository.save(transaction);
+        TollTransaction savedTransaction = persist ? tollTransactionRepository.save(transaction) : transaction;
         
         // Record metrics
-        metricsService.incrementTollTransactionCount(vehicle.getVehicleType().name(), tollZone.getRoadType().name());
-        metricsService.recordTollAmount(totalAmount.doubleValue());
-        metricsService.recordRouteDistance(routeSegment.getDistanceKm().doubleValue(), tollZone.getRoadType().name());
+        if (persist) {
+            metricsService.incrementTollTransactionCount(vehicle.getVehicleType().name(), tollZone.getRoadType().name());
+            metricsService.recordTollAmount(totalAmount.doubleValue());
+            metricsService.recordRouteDistance(routeSegment.getDistanceKm().doubleValue(), tollZone.getRoadType().name());
+        }
         
         log.info("Toll calculated successfully: {} for vehicle {} - Amount: ₹{}", 
                 savedTransaction.getTransactionId(), vehicle.getVehicleId(), totalAmount);
@@ -114,14 +120,15 @@ public class TollCalculationService {
     public TollTransaction calculateTollByIds(String vehicleId, UUID routeSegmentId) {
         log.info("Calculating toll for vehicle {} and route segment {}", vehicleId, routeSegmentId);
         
-        RouteSegment routeSegment = routeSegmentRepository.findById(routeSegmentId)
+        RouteSegment routeSegment = routeSegmentRepository.findByIdForUpdate(routeSegmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Route segment not found: " + routeSegmentId));
         
         if (!routeSegment.getVehicleId().equals(vehicleId)) {
             throw new IllegalArgumentException("Route segment does not belong to vehicle: " + vehicleId);
         }
         
-        return calculateToll(routeSegment);
+        return tollTransactionRepository.findByRouteSegmentIdOrderByTransactionTimeDesc(routeSegmentId)
+                .stream().findFirst().orElseGet(() -> calculateToll(routeSegment));
     }
 
     /**
@@ -176,7 +183,7 @@ public class TollCalculationService {
                         existingTransaction.getRouteSegmentId()));
         
         // Calculate new toll
-        TollTransaction newTransaction = calculateToll(routeSegment);
+        TollTransaction newTransaction = calculateToll(routeSegment, false);
         
         // Update existing transaction with new values
         existingTransaction.setBaseAmount(newTransaction.getBaseAmount());
