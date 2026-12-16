@@ -238,7 +238,7 @@
 					<include>V1__*.sql</include><include>V5__*.sql</include><include>V6__*.sql</include>
 					<include>V8__*.sql</include><include>V9__*.sql</include><include>V10__*.sql</include>
 					<include>V14__*.sql</include><include>V15__*.sql</include><include>V16__*.sql</include>
-					<include>V17__*.sql</include><include>V18__*.sql</include><include>V19__*.sql</include><include>V23__*.sql</include><include>V24__*.sql</include><include>V25__*.sql</include>
+					<include>V17__*.sql</include><include>V18__*.sql</include><include>V19__*.sql</include><include>V23__*.sql</include><include>V24__*.sql</include><include>V25__*.sql</include><include>V26__*.sql</include>
 				</includes>
 			</resource>
 			<resource>

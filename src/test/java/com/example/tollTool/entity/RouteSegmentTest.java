@@ -93,6 +93,15 @@ class RouteSegmentTest {
     }
 
     @Test
+    void validatedSegmentWithExitIsCompleted() {
+        routeSegment.setStatus(SegmentStatus.VALIDATED);
+        routeSegment.setExitTime(exitTime);
+        assertTrue(routeSegment.isCompleted());
+        routeSegment.setExitTime(null);
+        assertFalse(routeSegment.isCompleted());
+    }
+
+    @Test
     void testIsCompleted_ActiveSegment_ReturnsFalse() {
         assertFalse(routeSegment.isCompleted());
     }

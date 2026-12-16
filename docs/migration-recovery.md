@@ -31,6 +31,8 @@ With the user's confirmation that local entries are mock data, a separate `toll_
 
 Subsequent migrations add durable mock top-up records (V23), sequenced GPS replay protection (V24), and a default for the retained legacy pricing JSON column (V25). The last prevents inserts from the current pricing entity failing on a fresh migrated schema. Existing legacy JSON values are retained.
 
+V26 adds audited route review decisions. It is included in the fresh chain and the experimental exact-V2 recovery bundle; other existing database histories still require a reviewed upgrade path.
+
 ## Recovery work
 
 1. Inventory each real database using read-only queries. `scripts/inventory-database.sql` records schema metadata and aggregate counts without selecting individual records; counts can take time on large databases. For example, use `psql -X -v ON_ERROR_STOP=1 -f scripts/inventory-database.sql` with the intended connection configured separately. When the history table exists, also inspect `SELECT installed_rank, version, description, success FROM flyway_schema_history ORDER BY installed_rank;`. Record backups and the application version associated with each database. Inventory output may contain sensitive schema details and should be protected.

@@ -34,7 +34,7 @@ copy_version() {
     cp "$1" "$destination/"
 }
 
-for version in 1 5 6 8 9 10 14 15 16 17 18 19 23 24 25; do
+for version in 1 5 6 8 9 10 14 15 16 17 18 19 23 24 25 26; do
     copy_version "$root/src/main/resources/db/migration" "$version"
 done
 if [ "$mode" = recovery ]; then

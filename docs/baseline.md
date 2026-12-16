@@ -6,6 +6,10 @@ Later on 16 December, V23–V25 were applied to the separate fresh local databas
 
 Focused integration runs passed 54 tests across GPS journeys, recovery migrations, mock top-ups and authorization; a later 24-test run covered GPS journeys, fresh and exact-V2 migrations, payment-method authorization and payment service behavior. The fresh-schema test also creates a pricing rule through JPA and completes a GPS-to-mock-payment journey. These are focused runs, not a full-suite or load-test result.
 
+The route-review work added V26 and passed focused runs covering administrator authorization, concurrent approvals, cancellation of incomplete journeys, rollback on toll calculation failure, and fresh and exact-V2 migrations. The fresh local database was migrated to V26 and the application health endpoint returned HTTP 200. The local test account is not automatically granted administrator access.
+
+A subsequent 28-test focused run passed for the GPS journey, review API, sequence-gap handling, fresh/exact-V2 migration checks and GPS controller validation. The limited baseline-unit selection also passed 196 tests. Gaps are rejected rather than buffered; out-of-order points and incomplete journey repair remain open.
+
 Recorded 15 December 2026 from the repository on macOS, Java 17.0.13 and Maven 3.9.11. Commands were run offline using the existing Maven cache. These results describe this checkout and environment, not a CI run.
 
 ## Build and tests

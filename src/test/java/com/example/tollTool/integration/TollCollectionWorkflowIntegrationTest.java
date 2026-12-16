@@ -47,6 +47,7 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
     @Autowired RouteSegmentRepository segments;
     @Autowired TollTransactionRepository transactions;
     @Autowired LocationDataRepository locations;
+    @Autowired RouteReviewRepository routeReviews;
     @SpyBean TollCalculationService tollCalculation;
     @SpyBean LocationDataCacheService cache;
     @SpyBean FraudDetectionService fraudDetection;
@@ -101,6 +102,10 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
         var request = location(vehicleId, "76.500", LocalDateTime.now().minusMinutes(10));
         request.setSequenceEpoch(UUID.randomUUID());
         request.setSequenceNumber(1L);
+        var badStart = location(vehicleId, "76.500", request.getTimestamp());
+        badStart.setSequenceEpoch(request.getSequenceEpoch());
+        badStart.setSequenceNumber(3L);
+        assertEquals("VALIDATION_ERROR", gps.processLocationUpdate(badStart).getStatus());
         var start = new CountDownLatch(1);
         var pool = Executors.newFixedThreadPool(2);
         try {
@@ -123,6 +128,15 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
             later.setSequenceNumber(2L);
             assertEquals("SUCCESS", gps.processLocationUpdate(later).getStatus());
             assertEquals(result.getLocationId(), gps.processLocationUpdate(request).getLocationId());
+            var gap = location(vehicleId, "76.504", request.getTimestamp().plusMinutes(3));
+            gap.setSequenceEpoch(request.getSequenceEpoch());
+            gap.setSequenceNumber(4L);
+            assertEquals("VALIDATION_ERROR", gps.processLocationUpdate(gap).getStatus());
+            var missing = location(vehicleId, "76.503", request.getTimestamp().plusMinutes(2));
+            missing.setSequenceEpoch(request.getSequenceEpoch());
+            missing.setSequenceNumber(3L);
+            assertEquals("SUCCESS", gps.processLocationUpdate(missing).getStatus());
+            assertEquals("SUCCESS", gps.processLocationUpdate(gap).getStatus());
             var incomplete = location(vehicleId, "76.503", request.getTimestamp().plusMinutes(2));
             incomplete.setSequenceNumber(3L);
             assertEquals("VALIDATION_ERROR", gps.processLocationUpdate(incomplete).getStatus());
@@ -273,7 +287,7 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void implausibleRouteSpeedIsHeldInsteadOfCreatingAToll() {
+    void implausibleRouteSpeedRequiresAuditedAdminApprovalBeforeBilling() throws Exception {
         String vehicleId = "FAST_" + UUID.randomUUID().toString().substring(0, 8);
         vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("MH12AB6790")
                 .vehicleType(VehicleType.CAR).ownerId("FLOW_OWNER").deviceId("FLOW_DEVICE").build());
@@ -290,10 +304,67 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
         assertEquals(1, held.size());
         assertTrue(transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).isEmpty());
         assertThrows(IllegalArgumentException.class, () -> tollCalculation.calculateToll(held.get(0)));
+        String admin = jwt.generateAccessToken(TollUserPrincipal.createForAdmin("REVIEW_ADMIN", "review@example.com", "Review", "Admin"));
+        String reviewPath = "/api/admin/route-reviews/" + held.get(0).getSegmentId();
+        mvc.perform(get("/api/admin/route-reviews").header("Authorization", "Bearer " + userToken("FLOW_OWNER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/route-reviews").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].segmentId").exists());
+        mvc.perform(post(reviewPath + "/approve").header("Authorization", "Bearer " + userToken("FLOW_OWNER"))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\"Reviewed\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(reviewPath + "/approve").header("Authorization", "Bearer " + admin)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\" \"}"))
+                .andExpect(status().isBadRequest());
+        doThrow(new RuntimeException("calculation unavailable")).when(tollCalculation)
+                .calculateTollByIds(eq(vehicleId), eq(held.get(0).getSegmentId()));
+        mvc.perform(post(reviewPath + "/approve").header("Authorization", "Bearer " + admin)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\"Retry after failure\"}"))
+                .andExpect(status().isInternalServerError());
+        assertTrue(routeReviews.findById(held.get(0).getSegmentId()).isEmpty());
+        assertEquals(SegmentStatus.FRAUD_SUSPECTED, segments.findById(held.get(0).getSegmentId()).orElseThrow().getStatus());
+        doCallRealMethod().when(tollCalculation).calculateTollByIds(eq(vehicleId), eq(held.get(0).getSegmentId()));
+        String approved;
+        var startReview = new CountDownLatch(1);
+        var reviewPool = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<String> approve = () -> {
+                startReview.await();
+                return mvc.perform(post(reviewPath + "/approve").header("Authorization", "Bearer " + admin)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\"Verified with operator\"}"))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.decision").value("APPROVED"))
+                        .andReturn().getResponse().getContentAsString();
+            };
+            var first = reviewPool.submit(approve);
+            var second = reviewPool.submit(approve);
+            startReview.countDown();
+            approved = first.get(20, TimeUnit.SECONDS);
+            assertEquals(approved, second.get(20, TimeUnit.SECONDS));
+        } finally {
+            reviewPool.shutdownNow();
+        }
+        mvc.perform(post(reviewPath + "/cancel").header("Authorization", "Bearer " + admin)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\"Conflicting decision\"}"))
+                .andExpect(status().isConflict());
+        var created = transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId);
+        assertEquals(1, created.size());
+        assertTrue(approved.contains(created.get(0).getTransactionId().toString()));
+        var reviewed = segments.findById(held.get(0).getSegmentId()).orElseThrow();
+        assertEquals(SegmentStatus.VALIDATED, reviewed.getStatus());
+        assertTrue(reviewed.getFraudFlags().contains("ROUTE_FRAUD_INDICATORS"));
+        var decision = routeReviews.findById(reviewed.getSegmentId()).orElseThrow();
+        assertEquals("REVIEW_ADMIN", decision.getReviewerId());
+        assertEquals("Verified with operator", decision.getReason());
+        assertEquals(reviewed.getFraudFlags(), decision.getFraudFlags());
+        mvc.perform(get(reviewPath).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reviewerId").value("REVIEW_ADMIN"))
+                .andExpect(jsonPath("$.reason").value("Verified with operator"));
+        payments.selectPaymentMethod(created.get(0).getTransactionId(), PaymentMethod.UPI);
+        assertTrue(payments.processPaymentByTransactionId(created.get(0).getTransactionId()).get(15, TimeUnit.SECONDS).isSuccess());
     }
 
     @Test
-    void flaggedLocationHoldsActiveSegmentWithoutCharging() {
+    void flaggedLocationHoldsActiveSegmentWithoutCharging() throws Exception {
         String vehicleId = "FRAUD_" + UUID.randomUUID().toString().substring(0, 8);
         vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("UP11ZZ9876")
                 .vehicleType(VehicleType.CAR).ownerId("FLOW_OWNER").deviceId("FLOW_DEVICE").build());
@@ -318,6 +389,17 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
         assertTrue(retried.getMessage().contains("review"));
         assertEquals(response.getLocationId(), retried.getLocationId());
         assertEquals(1, segments.findByVehicleIdAndStatus(vehicleId, SegmentStatus.FRAUD_SUSPECTED).size());
+        assertTrue(transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).isEmpty());
+        var segmentId = segments.findByVehicleIdAndStatus(vehicleId, SegmentStatus.FRAUD_SUSPECTED).get(0).getSegmentId();
+        String admin = jwt.generateAccessToken(TollUserPrincipal.createForAdmin("REVIEW_ADMIN", "review@example.com", "Review", "Admin"));
+        String path = "/api/admin/route-reviews/" + segmentId;
+        mvc.perform(post(path + "/approve").header("Authorization", "Bearer " + admin)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\"Incomplete\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path + "/cancel").header("Authorization", "Bearer " + admin)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\"Unable to verify\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.decision").value("CANCELLED"));
+        assertEquals(SegmentStatus.CANCELLED, segments.findById(segmentId).orElseThrow().getStatus());
         assertTrue(transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).isEmpty());
     }
 

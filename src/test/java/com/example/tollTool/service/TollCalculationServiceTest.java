@@ -34,6 +34,9 @@ class TollCalculationServiceTest {
     private RouteSegmentRepository routeSegmentRepository;
 
     @Mock
+    private RouteReviewRepository routeReviewRepository;
+
+    @Mock
     private TollZoneRepository tollZoneRepository;
 
     @Mock

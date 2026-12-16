@@ -74,8 +74,10 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 - [x] Sum accepted GPS points for the service-level route distance and hold fraud-flagged journeys for review without automatically charging them.
 - [x] Hold completed routes with inferred fraud indicators for review and reject direct toll calculation until review.
 - [x] Deduplicate matching sequenced GPS retries and reject sequence reuse with changed data; preserve the hold on retried fraud-flagged points.
+- [x] Reject detectable sequence gaps within an epoch so missing points can be sent before later points are retried.
 - [ ] Complete offline replay handling and verify distance and review behavior for gaps, out-of-order points, boundary cases and device failures.
-- [ ] Build the operator review workflow for fraud-flagged journeys and tune false positives with representative traces.
+- [x] Add an admin-only, audited review API for completed held routes, with explicit approval or cancellation and idempotent decisions.
+- [ ] Build an operator interface and a safe repair workflow for incomplete or untrusted journeys; tune fraud false positives with representative traces.
 - [ ] Verify fraud listener persistence, duplicate delivery and recovery using representative broker-backed tests; event builders now populate IDs and timestamps.
 - [ ] Stabilize boundary transitions and validate fraud rules with representative traces.
 

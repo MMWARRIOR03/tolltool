@@ -24,6 +24,7 @@ import java.util.UUID;
 public class TollCalculationService {
 
     private final RouteSegmentRepository routeSegmentRepository;
+    private final RouteReviewRepository routeReviewRepository;
     private final TollZoneRepository tollZoneRepository;
     private final PricingRuleRepository pricingRuleRepository;
     private final TollTransactionRepository tollTransactionRepository;
@@ -211,7 +212,8 @@ public class TollCalculationService {
             throw new IllegalArgumentException("Route segment must have valid distance");
         }
         
-        if (routeSegment.hasFraudIndicators()) {
+        if (routeSegment.hasFraudIndicators() && (routeSegment.getStatus() != SegmentStatus.VALIDATED
+                || !routeReviewRepository.existsBySegmentIdAndDecision(routeSegment.getSegmentId(), RouteReview.Decision.APPROVED))) {
             throw new IllegalArgumentException("Route segment has fraud indicators and must be reviewed before billing");
         }
     }

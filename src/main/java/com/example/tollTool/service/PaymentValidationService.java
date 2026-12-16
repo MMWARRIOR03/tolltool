@@ -2,6 +2,8 @@ package com.example.tollTool.service;
 
 import com.example.tollTool.entity.PaymentMethod;
 import com.example.tollTool.entity.TollTransaction;
+import com.example.tollTool.entity.RouteReview;
+import com.example.tollTool.repository.RouteReviewRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +20,8 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 @Slf4j
 public class PaymentValidationService {
+
+    private final RouteReviewRepository routeReviewRepository;
 
     @Value("${app.payment.min-amount:1.0}")
     private BigDecimal minPaymentAmount;
@@ -92,8 +96,10 @@ public class PaymentValidationService {
             }
 
             // Validate fraud score if present
-            if (transaction.getFraudScore() != null && 
-                transaction.getFraudScore().compareTo(BigDecimal.valueOf(0.8)) > 0) {
+            if (transaction.getFraudScore() != null &&
+                transaction.getFraudScore().compareTo(BigDecimal.valueOf(0.8)) > 0 &&
+                (transaction.getRouteSegmentId() == null || !routeReviewRepository.existsBySegmentIdAndDecision(
+                        transaction.getRouteSegmentId(), RouteReview.Decision.APPROVED))) {
                 return PaymentValidationResult.failure("Transaction blocked due to high fraud risk");
             }
 

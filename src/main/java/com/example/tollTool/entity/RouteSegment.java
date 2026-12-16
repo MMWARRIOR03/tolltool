@@ -160,7 +160,7 @@ public class RouteSegment {
      * @return true if the segment is completed
      */
     public boolean isCompleted() {
-        return status == SegmentStatus.COMPLETED && exitTime != null;
+        return (status == SegmentStatus.COMPLETED || status == SegmentStatus.VALIDATED) && exitTime != null;
     }
 
     /**

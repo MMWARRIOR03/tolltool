@@ -29,6 +29,9 @@ public interface LocationDataRepository extends JpaRepository<LocationData, UUID
     Optional<LocationData> findByVehicleIdAndReplayDeviceIdAndSequenceEpochAndSequenceNumber(
             String vehicleId, String deviceId, UUID sequenceEpoch, Long sequenceNumber);
 
+    Optional<LocationData> findTopByVehicleIdAndReplayDeviceIdAndSequenceEpochOrderBySequenceNumberDesc(
+            String vehicleId, String deviceId, UUID sequenceEpoch);
+
     // ===== Time-based Queries =====
 
     /**

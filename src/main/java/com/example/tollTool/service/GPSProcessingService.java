@@ -97,6 +97,15 @@ public class GPSProcessingService {
                             "Location already held for review; active journeys will not be billed automatically");
                     return response;
                 }
+                var latestSequence = locationDataRepository.findTopByVehicleIdAndReplayDeviceIdAndSequenceEpochOrderBySequenceNumberDesc(
+                        request.getVehicleId(), request.getDeviceId(), request.getSequenceEpoch());
+                long sequence = request.getSequenceNumber();
+                if ((latestSequence.isEmpty() && sequence > 1)
+                        || (latestSequence.isPresent() && (latestSequence.get().getSequenceNumber() == Long.MAX_VALUE
+                        || sequence != latestSequence.get().getSequenceNumber() + 1))) {
+                    return LocationUpdateResponse.validationError(request.getVehicleId(),
+                            List.of("GPS sequence has a gap or is out of order; submit the missing points first"), List.of());
+                }
             }
             
             // Step 2: Convert and validate GPS data
