@@ -4,6 +4,8 @@ import com.example.tollTool.entity.User;
 import com.example.tollTool.entity.UserStatus;
 import lombok.Builder;
 import lombok.Data;
+import lombok.ToString;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -21,9 +23,15 @@ import java.util.stream.Collectors;
 public class TollUserPrincipal implements UserDetails {
 
     private String userId;
+    private String vehicleId;
+    @JsonIgnore
+    @ToString.Exclude
+    private String deviceCredentialVersion;
     private String email;
     private String firstName;
     private String lastName;
+    @JsonIgnore
+    @ToString.Exclude
     private String passwordHash;
     private UserStatus status;
     private String userType; // USER, ADMIN, DEVICE
@@ -64,6 +72,7 @@ public class TollUserPrincipal implements UserDetails {
     public static TollUserPrincipal createForDevice(String deviceId, String vehicleId) {
         return TollUserPrincipal.builder()
                 .userId(deviceId)
+                .vehicleId(vehicleId)
                 .email(null)
                 .firstName("Device")
                 .lastName(vehicleId)
@@ -135,8 +144,7 @@ public class TollUserPrincipal implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return status == UserStatus.ACTIVE || 
-               (status == UserStatus.SUSPENDED && "ADMIN".equals(userType));
+        return status == UserStatus.ACTIVE;
     }
 
     /**
@@ -227,8 +235,6 @@ public class TollUserPrincipal implements UserDetails {
      * @return list of authority strings
      */
     private static List<String> determineAuthorities(User user) {
-        // For now, all regular users get USER role
-        // In a real system, this would be based on user roles/permissions
         if (isAdminUser(user)) {
             return List.of("ROLE_ADMIN", "ROLE_USER");
         } else {
@@ -242,7 +248,6 @@ public class TollUserPrincipal implements UserDetails {
      * @return user type string
      */
     private static String determineUserType(User user) {
-        // For now, determine based on email domain or other criteria
         if (isAdminUser(user)) {
             return "ADMIN";
         }
@@ -255,11 +260,7 @@ public class TollUserPrincipal implements UserDetails {
      * @return true if user is admin
      */
     private static boolean isAdminUser(User user) {
-        // Simple admin detection - in real system this would be role-based
-        return user.getEmail() != null && 
-               (user.getEmail().endsWith("@tollsystem.gov.in") || 
-                user.getEmail().endsWith("@admin.tollsystem.com") ||
-                user.getUserId().startsWith("ADMIN_"));
+        return Boolean.TRUE.equals(user.getAdmin());
     }
 
     /**

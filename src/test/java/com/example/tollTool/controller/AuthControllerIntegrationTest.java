@@ -3,6 +3,9 @@ package com.example.tollTool.controller;
 import com.example.tollTool.dto.AuthenticationRequest;
 import com.example.tollTool.dto.UserRegistrationRequest;
 import com.example.tollTool.entity.User;
+import com.example.tollTool.entity.Vehicle;
+import com.example.tollTool.entity.VehicleType;
+import com.example.tollTool.repository.VehicleRepository;
 import com.example.tollTool.entity.UserStatus;
 import com.example.tollTool.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,6 +42,9 @@ class AuthControllerIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private VehicleRepository vehicleRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -86,6 +92,28 @@ class AuthControllerIntegrationTest {
                 .andExpect(jsonPath("$.firstName").value("Test"))
                 .andExpect(jsonPath("$.lastName").value("User"))
                 .andExpect(jsonPath("$.userType").value("USER"));
+    }
+
+    @Test
+    void publicRegistrationCannotClaimAdminFromEmailDomain() throws Exception {
+        var request = java.util.Map.of("email", "attacker@tollsystem.gov.in", "phoneNumber", "+919876543212",
+                "firstName", "Test", "lastName", "User", "password", "Password1!", "acceptTerms", true,
+                "admin", true);
+        var result = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.userType").value("USER"))
+                .andReturn();
+        String token = objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
+        mockMvc.perform(get("/api/admin/vehicles/active").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unfinishedPasswordResetEndpointsDoNotClaimSuccess() throws Exception {
+        mockMvc.perform(post("/api/auth/forgot-password").param("email", "any@example.com"))
+                .andExpect(status().isNotImplemented());
+        mockMvc.perform(post("/api/auth/reset-password").param("token", "unused").param("newPassword", "Password1!"))
+                .andExpect(status().isNotImplemented());
     }
 
     @Test
@@ -255,11 +283,14 @@ class AuthControllerIntegrationTest {
 
     @Test
     void testDeviceAuthentication() throws Exception {
+        vehicleRepository.saveAndFlush(Vehicle.builder().vehicleId("VEHICLE_001").registrationNumber("MH12AB1291")
+                .ownerId("OWNER").vehicleType(VehicleType.CAR).deviceId("DEVICE_001")
+                .deviceSecretHash(passwordEncoder.encode("test-device-secret-0123456789abcdef"))
+                .deviceCredentialVersion("credential-version").build());
         // When & Then
         mockMvc.perform(post("/api/auth/device")
-                .param("deviceId", "DEVICE_001")
-                .param("vehicleId", "VEHICLE_001")
-                .param("deviceSecret", "supersecretdevicekey123456"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("deviceId", "DEVICE_001", "vehicleId", "VEHICLE_001", "deviceSecret", "test-device-secret-0123456789abcdef"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").exists())
                 .andExpect(jsonPath("$.userType").value("DEVICE"));
@@ -269,9 +300,8 @@ class AuthControllerIntegrationTest {
     void testDeviceAuthenticationWithInvalidSecret() throws Exception {
         // When & Then
         mockMvc.perform(post("/api/auth/device")
-                .param("deviceId", "DEVICE_001")
-                .param("vehicleId", "VEHICLE_001")
-                .param("deviceSecret", "short")) // Too short secret
-                .andExpect(status().isUnauthorized());
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("deviceId", "DEVICE_001", "vehicleId", "VEHICLE_001", "deviceSecret", "short"))))
+                .andExpect(status().isBadRequest());
     }
 }

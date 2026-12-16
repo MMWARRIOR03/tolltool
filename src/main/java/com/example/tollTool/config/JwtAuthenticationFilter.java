@@ -78,7 +78,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     Map.of("requestId", requestId)
                 );
                 
-                if (validation.isValid()) {
+                if (validation.isValid() && !jwtAuthenticationService.isRefreshToken(jwt)) {
                     // Create user principal from token
                     TollUserPrincipal userPrincipal = jwtAuthenticationService.createUserPrincipalFromToken(jwt);
                     
@@ -108,6 +108,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         "userType", userPrincipal.getUserType(),
                         "roles", userPrincipal.getAuthorities().toString()
                     ));
+                } else if (validation.isValid()) {
+                    securityLoggingService.logDebug("Refresh token cannot be used for request authentication", Map.of(
+                            "requestId", requestId));
+                    SecurityContextHolder.clearContext();
                 } else {
                     securityLoggingService.logDebug("JWT validation failed", Map.of(
                         "requestId", requestId,
@@ -131,7 +135,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Map.of(
                     "requestId", requestId,
                     "errorType", ex.getClass().getSimpleName(),
-                    "errorMessage", ex.getMessage()
+                    "errorMessage", String.valueOf(ex.getMessage())
                 )
             );
             

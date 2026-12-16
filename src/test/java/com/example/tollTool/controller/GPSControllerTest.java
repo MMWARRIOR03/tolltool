@@ -41,6 +41,7 @@ class GPSControllerTest {
     @MockBean private com.example.tollTool.service.SecurityLoggingService securityLoggingService;
     @MockBean private com.example.tollTool.service.RateLimitingService rateLimitingService;
     @MockBean private com.example.tollTool.service.SecurityAuditService securityAuditService;
+    @MockBean(name = "deviceAuthorizationService") private com.example.tollTool.service.DeviceAuthorizationService deviceAuthorizationService;
 
     @org.junit.jupiter.api.BeforeEach
     void configureRequestLogging() {
@@ -51,6 +52,8 @@ class GPSControllerTest {
         org.mockito.Mockito.when(rateLimitingService.isApiRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         org.mockito.Mockito.when(rateLimitingService.isAuthRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         org.mockito.Mockito.when(rateLimitingService.isPaymentRequestAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        org.mockito.Mockito.when(deviceAuthorizationService.canSubmit(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        org.mockito.Mockito.when(deviceAuthorizationService.canSubmitBatch(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
     }
 
 
@@ -151,7 +154,7 @@ class GPSControllerTest {
 
     @Test
     @WithMockUser(roles = "DEVICE")
-    void testProcessLocationUpdate_WithDeviceToken() throws Exception {
+    void testProcessLocationUpdate_IgnoresLegacyDeviceTokenHeader() throws Exception {
         LocationUpdateResponse successResponse = LocationUpdateResponse.success(
                 UUID.randomUUID(), "TEST_VEHICLE_001", null);
         
@@ -172,6 +175,8 @@ class GPSControllerTest {
         mockMvc.perform(get("/api/gps/location/history/TEST_VEHICLE_001")
                 .param("limit", "10"))
                 .andExpect(status().isOk());
+        org.mockito.Mockito.verify(rateLimitingService, org.mockito.Mockito.times(1))
+                .isApiRequestAllowed(org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test

@@ -34,7 +34,7 @@ public class JwtAuthenticationService {
     private final SecurityMetricsService securityMetricsService;
 
     public JwtAuthenticationService(
-            @Value("${app.jwt.secret:defaultSecretKeyForTollSystemThatShouldBeChangedInProduction}") String jwtSecret,
+            @Value("${app.jwt.secret}") String jwtSecret,
             @Value("${app.jwt.expiration-ms:86400000}") long jwtExpirationMs, // 24 hours
             @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshTokenExpirationMs, // 7 days
             @Value("${app.jwt.issuer:toll-system}") String jwtIssuer,
@@ -94,6 +94,8 @@ public class JwtAuthenticationService {
                 .claim("lastName", userPrincipal.getLastName())
                 .claim("authorities", authorities)
                 .claim("userType", userPrincipal.getUserType())
+                .claim("vehicleId", userPrincipal.getVehicleId())
+                .claim("deviceCredentialVersion", userPrincipal.getDeviceCredentialVersion())
                 .claim("verified", userPrincipal.isFullyVerified())
                 .issuer(jwtIssuer)
                 .issuedAt(Date.from(now))
@@ -352,6 +354,8 @@ public class JwtAuthenticationService {
                 .subject(userPrincipal.getUserId())
                 .claim("tokenType", "refresh")
                 .claim("userType", userPrincipal.getUserType())
+                .claim("vehicleId", userPrincipal.getVehicleId())
+                .claim("deviceCredentialVersion", userPrincipal.getDeviceCredentialVersion())
                 .issuer(jwtIssuer)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiryDate))
@@ -656,11 +660,11 @@ public class JwtAuthenticationService {
     }
 
     /**
-     * Check if token expiration should be ignored (for refresh tokens)
+     * Check whether a valid, signed token is a refresh token.
      * @param token the JWT token
-     * @return true if expiration should be ignored
+     * @return true only for a valid refresh token
      */
-    private boolean ignoreTokenExpiration(String token) {
+    public boolean isRefreshToken(String token) {
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(secretKey)
@@ -714,6 +718,8 @@ public class JwtAuthenticationService {
             String firstName = claims.get("firstName", String.class);
             String lastName = claims.get("lastName", String.class);
             String userType = claims.get("userType", String.class);
+            String vehicleId = claims.get("vehicleId", String.class);
+            String deviceCredentialVersion = claims.get("deviceCredentialVersion", String.class);
             Boolean verified = claims.get("verified", Boolean.class);
 
             if (userId == null || userId.trim().isEmpty()) {
@@ -785,6 +791,8 @@ public class JwtAuthenticationService {
 
             return TollUserPrincipal.builder()
                     .userId(userId)
+                    .vehicleId(vehicleId)
+                    .deviceCredentialVersion(deviceCredentialVersion)
                     .email(email)
                     .firstName(firstName)
                     .lastName(lastName)

@@ -61,8 +61,10 @@ public class LocationUpdateRequest {
     @PastOrPresent(message = "Timestamp cannot be in the future")
     private LocalDateTime timestamp;
 
-    // Optional authentication token for device verification
+    // Legacy field; authentication uses the Authorization bearer token.
     @Size(max = 255, message = "Device token cannot exceed 255 characters")
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    @lombok.ToString.Exclude
     private String deviceToken;
 
     // Optional batch sequence number for ordering

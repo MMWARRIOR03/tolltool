@@ -29,6 +29,7 @@
 	<properties>
 		<java.version>17</java.version>
 		<testcontainers.version>1.19.3</testcontainers.version>
+		<test.jwt.secret>test-only-signing-key-not-for-production-123456789</test.jwt.secret>
 	</properties>
 
 	<dependencyManagement>
@@ -222,6 +223,15 @@
 		<plugins>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<systemPropertyVariables>
+						<app.jwt.secret>${test.jwt.secret}</app.jwt.secret>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
 				<configuration>
 					<annotationProcessorPaths>
@@ -256,12 +266,12 @@
 					<plugin>
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-compiler-plugin</artifactId>
-						<configuration><testIncludes><testInclude>**/integration/InfrastructureSmokeTest.java</testInclude><testInclude>**/repository/TollZoneRepositoryTest.java</testInclude><testInclude>**/repository/TollTransactionRepositoryTest.java</testInclude><testInclude>**/integration/DatabaseIntegrationTest.java</testInclude><testInclude>**/integration/MessageQueueIntegrationTest.java</testInclude><testInclude>**/integration/BaseIntegrationTest.java</testInclude><testInclude>**/integration/TollCollectionWorkflowIntegrationTest.java</testInclude></testIncludes></configuration>
+						<configuration><testIncludes><testInclude>**/integration/InfrastructureSmokeTest.java</testInclude><testInclude>**/integration/RateLimitingRedisIntegrationTest.java</testInclude><testInclude>**/repository/TollZoneRepositoryTest.java</testInclude><testInclude>**/repository/TollTransactionRepositoryTest.java</testInclude><testInclude>**/integration/DatabaseIntegrationTest.java</testInclude><testInclude>**/integration/MessageQueueIntegrationTest.java</testInclude><testInclude>**/integration/BaseIntegrationTest.java</testInclude><testInclude>**/integration/DeviceCredentialIntegrationTest.java</testInclude><testInclude>**/integration/TollCollectionWorkflowIntegrationTest.java</testInclude></testIncludes></configuration>
 					</plugin>
 					<plugin>
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-surefire-plugin</artifactId>
-						<configuration><includes><include>**/integration/InfrastructureSmokeTest.java</include><include>**/repository/TollZoneRepositoryTest.java</include><include>**/repository/TollTransactionRepositoryTest.java</include><include>**/integration/DatabaseIntegrationTest.java</include><include>**/integration/MessageQueueIntegrationTest.java</include></includes></configuration>
+						<configuration><includes><include>**/integration/InfrastructureSmokeTest.java</include><include>**/integration/RateLimitingRedisIntegrationTest.java</include><include>**/repository/TollZoneRepositoryTest.java</include><include>**/repository/TollTransactionRepositoryTest.java</include><include>**/integration/DatabaseIntegrationTest.java</include><include>**/integration/MessageQueueIntegrationTest.java</include><include>**/integration/DeviceCredentialIntegrationTest.java</include></includes></configuration>
 					</plugin>
 				</plugins>
 			</build>
@@ -287,6 +297,9 @@
 								<testInclude>**/service/JwtAuthenticationServiceTest.java</testInclude>
 								<testInclude>**/service/MessageProducerTest.java</testInclude>
 								<testInclude>**/service/ExternalAuthIntegrationTest.java</testInclude>
+								<testInclude>**/service/RateLimitingServiceTest.java</testInclude>
+								<testInclude>**/service/TollUserPrincipalTest.java</testInclude>
+								<testInclude>**/config/RateLimitingFilterTest.java</testInclude>
 							</testIncludes>
 						</configuration>
 					</plugin>
@@ -303,6 +316,9 @@
 								<include>**/service/JwtAuthenticationServiceTest.java</include>
 								<include>**/service/MessageProducerTest.java</include>
 								<include>**/service/ExternalAuthIntegrationTest.java</include>
+								<include>**/service/RateLimitingServiceTest.java</include>
+								<include>**/service/TollUserPrincipalTest.java</include>
+								<include>**/config/RateLimitingFilterTest.java</include>
 							</includes>
 						</configuration>
 					</plugin>

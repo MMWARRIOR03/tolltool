@@ -48,6 +48,8 @@ class AuthenticationCheckpointTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired private com.example.tollTool.repository.VehicleRepository vehicleRepository;
+
     @Autowired
     private PasswordEncoder passwordEncoder;
 
@@ -208,10 +210,10 @@ class AuthenticationCheckpointTest {
         log.info("=== CHECKPOINT 3: DEVICE AUTHENTICATION FLOW ===");
 
         // 1. Test device authentication
+        provisionDevice("VEHICLE_CHECKPOINT_001", "GPS_CHECKPOINT_001", "MH12AB1294");
         MvcResult deviceAuthResult = mockMvc.perform(post("/api/auth/device")
-                .param("deviceId", "GPS_CHECKPOINT_001")
-                .param("vehicleId", "VEHICLE_CHECKPOINT_001")
-                .param("deviceSecret", "supersecretdevicekey123456"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("deviceId", "GPS_CHECKPOINT_001", "vehicleId", "VEHICLE_CHECKPOINT_001", "deviceSecret", "test-device-secret-0123456789abcdef"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").exists())
                 .andExpect(jsonPath("$.refreshToken").exists())
@@ -446,10 +448,11 @@ class AuthenticationCheckpointTest {
                     originalAuth = authenticationService.authenticate(adminLogin);
                     break;
                 case "DEVICE":
+                    provisionDevice("VEHICLE_REFRESH123", "GPS_REFRESH_TEST", "MH12AB1295");
                     originalAuth = authenticationService.authenticateDevice(
                             "GPS_REFRESH_TEST", 
                             "VEHICLE_REFRESH123", 
-                            "supersecretdevicekey123456"
+                            "test-device-secret-0123456789abcdef"
                     );
                     break;
                 default: // USER
@@ -497,6 +500,14 @@ class AuthenticationCheckpointTest {
     /**
      * Helper method to create test users
      */
+    private void provisionDevice(String vehicleId, String deviceId, String registration) {
+        vehicleRepository.saveAndFlush(com.example.tollTool.entity.Vehicle.builder().vehicleId(vehicleId)
+                .registrationNumber(registration).ownerId("TEST_OWNER")
+                .vehicleType(com.example.tollTool.entity.VehicleType.CAR).deviceId(deviceId)
+                .deviceSecretHash(passwordEncoder.encode("test-device-secret-0123456789abcdef"))
+                .deviceCredentialVersion("checkpoint-version").build());
+    }
+
     private User createTestUser(String userId, String email, String userType) {
         User.UserBuilder userBuilder = User.builder()
                 .userId(userId)
@@ -511,6 +522,7 @@ class AuthenticationCheckpointTest {
 
         // Set user type specific properties
         if ("ADMIN".equals(userType)) {
+            userBuilder.admin(true);
             userBuilder.email(email.endsWith(".gov.in") ? email : email.replace(".com", ".gov.in"));
         }
 

@@ -7,246 +7,70 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/**
- * Unit tests for RateLimitingService.
- * Tests rate limiting functionality using Redis.
- */
 @ExtendWith(MockitoExtension.class)
 class RateLimitingServiceTest {
-
-    @Mock
-    private RedisTemplate<String, String> redisTemplate;
-
-    @Mock
-    private ZSetOperations<String, String> zSetOperations;
-
-    private RateLimitingService rateLimitingService;
+    @Mock RedisTemplate<String, String> redis;
+    @Mock ZSetOperations<String, String> sortedSets;
+    RateLimitingService limiter;
 
     @BeforeEach
     void setUp() {
-        lenient().when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
-        rateLimitingService = new RateLimitingService(redisTemplate);
+        limiter = new RateLimitingService(redis);
     }
 
     @Test
-    void testGpsRequestAllowed_WithinLimit() {
-        // Given
-        String vehicleId = "TEST_VEHICLE_001";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(5L);
-
-        // When
-        boolean result = rateLimitingService.isGpsRequestAllowed(vehicleId);
-
-        // Then
-        assertTrue(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).add(anyString(), anyString(), anyDouble());
-        verify(redisTemplate).expire(anyString(), any(Duration.class));
+    void gpsRequestUsesDeviceKeyAndLimit() {
+        when(redis.execute(any(RedisScript.class), eq(List.of("rate_limit:gps:device-1")),
+                anyString(), anyString(), eq("60"), anyString(), anyString())).thenReturn(1L);
+        assertTrue(limiter.isGpsRequestAllowed("device-1"));
     }
 
     @Test
-    void testGpsRequestBlocked_ExceedsLimit() {
-        // Given
-        String vehicleId = "TEST_VEHICLE_001";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(60L);
-
-        // When
-        boolean result = rateLimitingService.isGpsRequestAllowed(vehicleId);
-
-        // Then
-        assertFalse(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations, never()).add(anyString(), anyString(), anyDouble());
+    void authenticationRequestIsRejectedWhenScriptReturnsZero() {
+        when(redis.execute(any(RedisScript.class), eq(List.of("rate_limit:auth:192.0.2.1")),
+                anyString(), anyString(), eq("10"), anyString(), anyString())).thenReturn(0L);
+        assertFalse(limiter.isAuthRequestAllowed("192.0.2.1"));
     }
 
     @Test
-    void testApiRequestAllowed_WithinLimit() {
-        // Given
-        String clientIp = "192.168.1.100";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(50L);
-
-        // When
-        boolean result = rateLimitingService.isApiRequestAllowed(clientIp);
-
-        // Then
-        assertTrue(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).add(anyString(), anyString(), anyDouble());
+    void apiAndPaymentUseTheirOwnLimits() {
+        when(redis.execute(any(RedisScript.class), eq(List.of("rate_limit:api:192.0.2.1")),
+                anyString(), anyString(), eq("100"), anyString(), anyString())).thenReturn(1L);
+        when(redis.execute(any(RedisScript.class), eq(List.of("rate_limit:payment:user-1")),
+                anyString(), anyString(), eq("20"), anyString(), anyString())).thenReturn(0L);
+        assertTrue(limiter.isApiRequestAllowed("192.0.2.1"));
+        assertFalse(limiter.isPaymentRequestAllowed("user-1"));
     }
 
     @Test
-    void testApiRequestBlocked_ExceedsLimit() {
-        // Given
-        String clientIp = "192.168.1.100";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(100L);
-
-        // When
-        boolean result = rateLimitingService.isApiRequestAllowed(clientIp);
-
-        // Then
-        assertFalse(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations, never()).add(anyString(), anyString(), anyDouble());
+    void redisFailureBlocksAuthentication() {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("Redis unavailable"));
+        assertFalse(limiter.isAuthRequestAllowed("192.0.2.1"));
     }
 
     @Test
-    void testAuthRequestAllowed_WithinLimit() {
-        // Given
-        String clientIp = "192.168.1.100";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(5L);
-
-        // When
-        boolean result = rateLimitingService.isAuthRequestAllowed(clientIp);
-
-        // Then
-        assertTrue(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).add(anyString(), anyString(), anyDouble());
+    void redisFailureRetainsGpsAvailabilityPolicy() {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("Redis unavailable"));
+        assertTrue(limiter.isGpsRequestAllowed("device-1"));
     }
 
     @Test
-    void testAuthRequestBlocked_ExceedsLimit() {
-        // Given
-        String clientIp = "192.168.1.100";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(10L);
-
-        // When
-        boolean result = rateLimitingService.isAuthRequestAllowed(clientIp);
-
-        // Then
-        assertFalse(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations, never()).add(anyString(), anyString(), anyDouble());
-    }
-
-    @Test
-    void testPaymentRequestAllowed_WithinLimit() {
-        // Given
-        String userId = "USER_001";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(10L);
-
-        // When
-        boolean result = rateLimitingService.isPaymentRequestAllowed(userId);
-
-        // Then
-        assertTrue(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).add(anyString(), anyString(), anyDouble());
-    }
-
-    @Test
-    void testPaymentRequestBlocked_ExceedsLimit() {
-        // Given
-        String userId = "USER_001";
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(20L);
-
-        // When
-        boolean result = rateLimitingService.isPaymentRequestAllowed(userId);
-
-        // Then
-        assertFalse(result);
-        verify(zSetOperations).removeRangeByScore(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-        verify(zSetOperations, never()).add(anyString(), anyString(), anyDouble());
-    }
-
-    @Test
-    void testGetCurrentRequestCount() {
-        // Given
-        String key = "test_key";
-        Duration window = Duration.ofMinutes(1);
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(15L);
-
-        // When
-        long count = rateLimitingService.getCurrentRequestCount(key, window);
-
-        // Then
-        assertEquals(15L, count);
-        verify(zSetOperations).count(anyString(), anyDouble(), anyDouble());
-    }
-
-    @Test
-    void testGetCurrentRequestCount_RedisException() {
-        // Given
-        String key = "test_key";
-        Duration window = Duration.ofMinutes(1);
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble()))
-                .thenThrow(new RuntimeException("Redis connection error"));
-
-        // When
-        long count = rateLimitingService.getCurrentRequestCount(key, window);
-
-        // Then
-        assertEquals(0L, count);
-    }
-
-    @Test
-    void testResetRateLimit() {
-        // Given
-        String key = "test_key";
-
-        // When
-        rateLimitingService.resetRateLimit(key);
-
-        // Then
-        verify(redisTemplate).delete(key);
-    }
-
-    @Test
-    void testGetRemainingRequests() {
-        // Given
-        String key = "test_key";
-        int maxRequests = 100;
-        Duration window = Duration.ofMinutes(1);
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(30L);
-
-        // When
-        long remaining = rateLimitingService.getRemainingRequests(key, maxRequests, window);
-
-        // Then
-        assertEquals(70L, remaining);
-    }
-
-    @Test
-    void testGetRemainingRequests_ExceedsLimit() {
-        // Given
-        String key = "test_key";
-        int maxRequests = 100;
-        Duration window = Duration.ofMinutes(1);
-        when(zSetOperations.count(anyString(), anyDouble(), anyDouble())).thenReturn(120L);
-
-        // When
-        long remaining = rateLimitingService.getRemainingRequests(key, maxRequests, window);
-
-        // Then
-        assertEquals(0L, remaining);
-    }
-
-    @Test
-    void testRateLimitingFailsOpen_OnRedisException() {
-        // Given
-        String vehicleId = "TEST_VEHICLE_001";
-        when(zSetOperations.removeRangeByScore(anyString(), anyDouble(), anyDouble()))
-                .thenThrow(new RuntimeException("Redis connection error"));
-
-        // When
-        boolean result = rateLimitingService.isGpsRequestAllowed(vehicleId);
-
-        // Then
-        assertTrue(result); // Should fail open (allow request) when Redis is down
+    void countsRemainingAndResetsKeys() {
+        when(redis.opsForZSet()).thenReturn(sortedSets);
+        when(sortedSets.count(eq("key"), anyDouble(), anyDouble())).thenReturn(30L);
+        assertEquals(70, limiter.getRemainingRequests("key", 100, Duration.ofMinutes(1)));
+        limiter.resetRateLimit("key");
+        verify(redis).delete("key");
     }
 }

@@ -20,13 +20,15 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 
 ## Phase 2: security
 
-- [ ] Authenticate devices and bind credentials to vehicles; test invalid and mismatched credentials.
-- [ ] Remove production secret defaults, enable rate limiting and restrict operational endpoints.
-- [ ] Complete or explicitly disable unfinished authentication and password-reset flows.
+- [ ] Validate device credentials, vehicle binding and credential rotation across the full suite and migrated databases.
+- [ ] Validate production secret configuration, rate limiting and operational endpoint restrictions in the intended deployment.
+- [ ] Implement token revocation and password recovery; the incomplete endpoints currently return HTTP 501.
+- [ ] Establish trusted administrator provisioning and rotate old signing keys during deployment.
+- [ ] Validate V16's known-password sample-account safeguard as part of a complete migration strategy; inspect other sample and weak credentials.
 
 ## Phase 3: database
 
-- [ ] Reconcile migrations and entities, test PostGIS setup and establish a safe upgrade path.
+- [ ] Reconcile migrations and entities, test PostGIS setup and establish a safe upgrade path; see [migration recovery](migration-recovery.md).
 - [ ] Add database constraints for transaction and GPS update deduplication.
 - [ ] Define location retention and archival requirements.
 

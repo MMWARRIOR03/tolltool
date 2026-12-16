@@ -107,15 +107,18 @@ class VehicleManagementControllerTest {
                 .vehicleId("VH-TEST001")
                 .deviceId("DEV001")
                 .deviceImei("123456789012345")
+                .deviceSecret("test-device-secret-0123456789abcdef")
                 .build();
 
-        when(vehicleService.registerDevice(anyString(), anyString(), anyString()))
+        when(vehicleService.registerDevice(anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(testVehicle);
 
         mockMvc.perform(post("/api/admin/vehicles/device/register")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
+                .content(objectMapper.writeValueAsString(java.util.Map.of(
+                        "vehicleId", request.getVehicleId(), "deviceId", request.getDeviceId(),
+                        "deviceImei", request.getDeviceImei(), "deviceSecret", request.getDeviceSecret()))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.vehicleId").value("VH-TEST001"))
                 .andExpect(jsonPath("$.deviceId").value("DEV001"))

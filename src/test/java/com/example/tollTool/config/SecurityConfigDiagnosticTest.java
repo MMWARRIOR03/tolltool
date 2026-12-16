@@ -46,6 +46,23 @@ class SecurityConfigDiagnosticTest {
     }
 
     @Test
+    void nonPublicActuatorEndpointRequiresAuthentication() throws Exception {
+        mockMvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void regularUserCannotAccessNonPublicActuatorEndpoint() throws Exception {
+        mockMvc.perform(get("/actuator/info")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminCanAccessActuatorInfo() throws Exception {
+        mockMvc.perform(get("/actuator/info")).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("Diagnose Public Endpoint Access")
     void diagnosePublicEndpointAccess() throws Exception {
         System.out.println("=== DIAGNOSING PUBLIC ENDPOINT ACCESS ===");
@@ -65,7 +82,7 @@ class SecurityConfigDiagnosticTest {
                 .andExpect(status().isBadRequest()) // Missing registration data
                 .andDo(result -> System.out.println("/api/auth/register (POST): " + result.getResponse().getStatus()));
 
-        mockMvc.perform(post("/api/auth/device"))
+        mockMvc.perform(post("/api/auth/device").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest()) // Missing device credentials
                 .andDo(result -> System.out.println("/api/auth/device (POST): " + result.getResponse().getStatus()));
 

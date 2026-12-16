@@ -2,6 +2,7 @@ package com.example.tollTool.config;
 
 import com.example.tollTool.service.RateLimitingService;
 import com.example.tollTool.service.SecurityAuditService;
+import com.example.tollTool.service.TollUserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -11,6 +12,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -31,6 +34,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     private final SecurityAuditService securityAuditService;
     private final ObjectMapper objectMapper;
 
+    @Value("${toll.security.rate-limit.enabled:true}")
+    private boolean enabled = true;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, 
                                   HttpServletResponse response, 
@@ -41,7 +47,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         String method = request.getMethod();
 
         // Skip rate limiting for health checks and static resources
-        if (shouldSkipRateLimit(requestURI)) {
+        if (!enabled || shouldSkipRateLimit(requestURI)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -87,7 +93,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             }
 
             // Payment endpoint rate limiting
-            if (requestURI.startsWith("/api/payment/")) {
+            if (requestURI.startsWith("/api/payments/")) {
                 String userId = extractUserId(request);
                 if (userId != null) {
                     return rateLimitingService.isPaymentRequestAllowed(userId);
@@ -100,8 +106,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
         } catch (Exception e) {
             log.error("Error checking rate limit", e);
-            // In case of error, allow the request (fail open)
-            return true;
+            // Keep authentication protected if the limiter itself fails.
+            return !requestURI.startsWith("/api/auth/");
         }
     }
 
@@ -109,52 +115,29 @@ public class RateLimitingFilter extends OncePerRequestFilter {
      * Extracts vehicle ID from request parameters or headers.
      */
     private String extractVehicleId(HttpServletRequest request) {
-        // Try to get vehicle ID from various sources
-        String vehicleId = request.getParameter("vehicleId");
-        if (vehicleId == null) {
-            vehicleId = request.getHeader("X-Vehicle-ID");
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof TollUserPrincipal principal
+                && "DEVICE".equals(principal.getUserType())) {
+            return principal.getUserId();
         }
-        if (vehicleId == null) {
-            // Extract from path if it's a path variable
-            String path = request.getRequestURI();
-            String[] pathParts = path.split("/");
-            for (int i = 0; i < pathParts.length - 1; i++) {
-                if ("vehicle".equals(pathParts[i]) && i + 1 < pathParts.length) {
-                    vehicleId = pathParts[i + 1];
-                    break;
-                }
-            }
-        }
-        return vehicleId;
+        return null;
     }
 
     /**
      * Extracts user ID from request (usually from JWT token or session).
      */
     private String extractUserId(HttpServletRequest request) {
-        // This would typically extract from JWT token or session
-        // For now, use a header or parameter
-        String userId = request.getHeader("X-User-ID");
-        if (userId == null) {
-            userId = request.getParameter("userId");
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof TollUserPrincipal principal) {
+            return principal.getUserId();
         }
-        return userId;
+        return null;
     }
 
     /**
-     * Gets the real client IP address, considering proxies.
+     * Uses the connection address; forwarded headers require trusted-proxy configuration.
      */
     private String getClientIpAddress(HttpServletRequest request) {
-        String xForwardedFor = request.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.isEmpty()) {
-            return xForwardedFor.split(",")[0].trim();
-        }
-
-        String xRealIp = request.getHeader("X-Real-IP");
-        if (xRealIp != null && !xRealIp.isEmpty()) {
-            return xRealIp;
-        }
-
         return request.getRemoteAddr();
     }
 

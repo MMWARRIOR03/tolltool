@@ -16,7 +16,10 @@ The following uses the **base configuration**, with no Spring profile explicitly
 docker compose up -d postgres redis rabbitmq
 docker compose ps
 
-# Build the application without compiling the currently broken test sources.
+# Configure a local signing key (persist it across restarts if tokens need to remain valid).
+export JWT_SECRET="$(openssl rand -base64 48)"
+
+# Build the application without compiling tests.
 mvn -Dmaven.test.skip=true package
 
 # Run with the base configuration.
@@ -29,17 +32,17 @@ The root Compose file mounts `./init-scripts`, which enables PostGIS when a new 
 
 ### Profiles
 
-- **Base (no profile):** local service addresses above; Flyway disabled; Hibernate `update`.
-- **`dev`:** Flyway disabled and Hibernate `create-drop`, which can delete schema data. The profile-specific file also declares `spring.profiles.active`; verify profile startup before relying on it.
+- **Base (no profile):** local service addresses above; requires `JWT_SECRET`; Flyway disabled; Hibernate `update`.
+- **`dev`:** Flyway disabled and Hibernate `create-drop`, which can delete schema data.
 - **`docker` and `production`:** Flyway enabled and Hibernate `validate`; configuration uses environment variables. Migration consistency and startup remain to be verified.
 - **`staging`:** Hibernate `validate` and environment-provided JWT secret; see its configuration for overrides.
 
-See `src/main/resources/application*.properties` for the full configuration. The base and development settings contain local-only secrets and verbose logging; do not use them as production defaults.
+See `src/main/resources/application*.properties` for the full configuration. The `dev` profile includes a local-only signing key and verbose logging; do not use it in production.
 
 ## Tests and build
 
 ```bash
-mvn clean test -Pbaseline-unit         # 177 infrastructure-free entity and selected service tests
+mvn clean test -Pbaseline-unit         # infrastructure-free entity and selected service tests
 mvn clean test -Pintegration-infrastructure -Dapi.version=1.44  # Docker-backed infrastructure and repository tests
 mvn clean test -Pintegration-infrastructure -Dapi.version=1.44 -Dtest=TollCollectionWorkflowIntegrationTest  # known failing acceptance check
 mvn clean test                         # full suite; includes known failing acceptance and performance tests
@@ -74,6 +77,17 @@ The checked-in [OpenAPI specification](openapi-spec.yaml) is outdated: its seven
 - `POST /api/payments/process/{transactionId}` — request payment processing.
 
 Authorization and request bodies are defined in the controllers and security configuration. Payment outcomes and other integrations currently include simulations.
+
+### Security and device enrollment
+
+The current security changes alter existing client and deployment contracts:
+
+- Supply a strong `JWT_SECRET` through the environment. Rotate any previously used signing key when upgrading: existing signed tokens otherwise remain valid until they expire, including tokens issued under earlier administrator rules. Individual token revocation is not implemented.
+- Administrator access is granted only by the database `is_admin` flag, not by an email domain or user ID. Existing administrators are not automatically promoted. Migrations V11 and V12 contain sample accounts with a published password; do not promote those accounts or deploy them with that password. After the schema has been safely migrated, a trusted operator must explicitly provision a securely created user, for example `UPDATE users SET is_admin = TRUE WHERE user_id = '<trusted-user-id>';`. Protect database access and choose the user ID carefully.
+- An administrator registers a device using `POST /api/admin/vehicles/device/register` with `vehicleId`, `deviceId`, a 15-digit `deviceImei`, and `deviceSecret`. Generate a unique secret with `openssl rand -hex 32` and transfer it securely to the device. Authentication now uses a JSON body containing `vehicleId`, `deviceId`, and `deviceSecret` at `POST /api/auth/device`. Send the resulting access token as a Bearer token for GPS requests. Existing devices need to be enrolled with a secret; re-enrollment rotates the credential and invalidates the old device tokens for GPS and refresh.
+- Logout and password recovery return HTTP 501 because token revocation and recovery are not implemented. The authentication rate limiter fails closed if Redis is unavailable; other rate-limited endpoints currently fail open. Client IP is taken from the direct connection, so deployments behind a proxy must account for shared proxy addresses.
+
+The device and administrator fields require migrations V14 and V15; V16 blocks active sample accounts still using the original published password hash. The earlier V3 migration currently fails on a fresh database, and V4 has additional conflicts, so the production migration path must be repaired and tested before deployment. See [migration recovery](docs/migration-recovery.md). The local Hibernate-update setup does not verify Flyway. Existing clients using query-string device authentication must be updated.
 
 ## Deployment files
 

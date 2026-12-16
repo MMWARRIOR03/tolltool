@@ -936,15 +936,6 @@ public class GPSProcessingService {
     }
     
     /**
-     * Validate device authentication token (placeholder implementation)
-     */
-    private boolean validateDeviceToken(String vehicleId, String deviceId, String token) {
-        // TODO: Implement proper device token validation
-        // This could involve JWT validation, API key verification, etc.
-        return token != null && !token.trim().isEmpty();
-    }
-    
-    /**
      * Result class for toll zone detection
      */
     public static class TollZoneDetectionResult {

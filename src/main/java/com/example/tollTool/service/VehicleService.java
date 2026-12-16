@@ -25,6 +25,7 @@ public class VehicleService {
     private final VehicleRepository vehicleRepository;
     private final RtoIntegrationService rtoIntegrationService;
     private final GovernmentIntegrationService governmentIntegrationService;
+    private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     /**
      * Register a new vehicle in the system with RTO validation
@@ -73,8 +74,12 @@ public class VehicleService {
     /**
      * Register GPS device for a vehicle
      */
-    public Vehicle registerDevice(String vehicleId, String deviceId, String deviceImei) {
+    public Vehicle registerDevice(String vehicleId, String deviceId, String deviceImei, String deviceSecret) {
         log.info("Registering device {} (IMEI: {}) for vehicle: {}", deviceId, deviceImei, vehicleId);
+
+        if (deviceSecret == null || !deviceSecret.matches("^[A-Za-z0-9_-]{32,72}$")) {
+            throw new IllegalArgumentException("Device secret must be 32 to 72 URL-safe characters");
+        }
         
         Vehicle vehicle = getVehicleById(vehicleId);
         
@@ -94,6 +99,8 @@ public class VehicleService {
         }
         
         vehicle.registerDevice(deviceId, deviceImei);
+        vehicle.setDeviceSecretHash(passwordEncoder.encode(deviceSecret));
+        vehicle.setDeviceCredentialVersion(java.util.UUID.randomUUID().toString());
         
         // Activate vehicle if it was inactive and now has a device
         if (vehicle.getStatus() == VehicleStatus.INACTIVE) {

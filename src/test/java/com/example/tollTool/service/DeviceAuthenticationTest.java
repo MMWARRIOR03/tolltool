@@ -1,6 +1,11 @@
 package com.example.tollTool.service;
 
 import com.example.tollTool.dto.AuthenticationResponse;
+import com.example.tollTool.entity.Vehicle;
+import com.example.tollTool.entity.VehicleType;
+import com.example.tollTool.repository.VehicleRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 @Slf4j
+@Transactional
 public class DeviceAuthenticationTest {
 
     @Autowired
@@ -24,6 +30,16 @@ public class DeviceAuthenticationTest {
     @Autowired
     private JwtAuthenticationService jwtAuthenticationService;
 
+    @Autowired private VehicleRepository vehicleRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
+    private static final String DEVICE_SECRET = "test-device-secret-0123456789abcdef";
+
+    private void provision(String vehicleId, String deviceId, String registration) {
+        vehicleRepository.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber(registration)
+                .ownerId("TEST_OWNER").vehicleType(VehicleType.CAR).deviceId(deviceId)
+                .deviceSecretHash(passwordEncoder.encode(DEVICE_SECRET)).deviceCredentialVersion("version-1").build());
+    }
+
     @Test
     public void testDeviceAuthenticationFlow() {
         log.info("Testing device authentication flow");
@@ -31,7 +47,8 @@ public class DeviceAuthenticationTest {
         // Test device authentication
         String deviceId = "GPS_DEVICE_001";
         String vehicleId = "VEHICLE_001";
-        String deviceSecret = "device_secret_123456789";
+        String deviceSecret = DEVICE_SECRET;
+        provision(vehicleId, deviceId, "MH12AB1292");
 
         AuthenticationResponse authResponse = authenticationService.authenticateDevice(deviceId, vehicleId, deviceSecret);
 
@@ -78,7 +95,8 @@ public class DeviceAuthenticationTest {
         // First authenticate device
         String deviceId = "GPS_DEVICE_003";
         String vehicleId = "VEHICLE_003";
-        String deviceSecret = "device_secret_987654321";
+        String deviceSecret = DEVICE_SECRET;
+        provision(vehicleId, deviceId, "MH12AB1293");
 
         AuthenticationResponse authResponse = authenticationService.authenticateDevice(deviceId, vehicleId, deviceSecret);
 

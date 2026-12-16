@@ -48,6 +48,7 @@ services:
       SPRING_RABBITMQ_CONNECTION_TIMEOUT: 30000
       
       # Security configuration
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a strong signing secret}
       TOLL_SECURITY_JWT_SECRET: ${JWT_SECRET}
       TOLL_SECURITY_JWT_EXPIRATION: 86400000
       TOLL_SECURITY_RATE_LIMIT_ENABLED: true

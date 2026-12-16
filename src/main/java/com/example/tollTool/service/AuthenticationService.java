@@ -34,6 +34,8 @@ public class AuthenticationService {
     private final JwtAuthenticationService jwtAuthenticationService;
     private final TollUserDetailsService userDetailsService;
     private final UserRepository userRepository;
+    private final com.example.tollTool.repository.VehicleRepository vehicleRepository;
+    private final DeviceAuthorizationService deviceAuthorizationService;
     private final PasswordEncoder passwordEncoder;
 
     /**
@@ -172,7 +174,7 @@ public class AuthenticationService {
     public AuthenticationResponse refreshToken(String refreshToken) {
         log.debug("Refreshing token");
 
-        if (!jwtAuthenticationService.validateToken(refreshToken)) {
+        if (jwtAuthenticationService.validateRefreshToken(refreshToken) == null) {
             throw new BadCredentialsException("Invalid refresh token");
         }
 
@@ -187,6 +189,9 @@ public class AuthenticationService {
             
             // For device tokens, recreate the principal from the token itself
             userPrincipal = jwtAuthenticationService.createUserPrincipalFromToken(refreshToken);
+            if (!deviceAuthorizationService.isCurrentDevice(userPrincipal)) {
+                throw new BadCredentialsException("Device registration is no longer valid");
+            }
             
             // Note: We don't call canTokenBeRefreshed here because refresh tokens are meant to be used for refreshing
             // The validation was already done above with validateToken
@@ -237,14 +242,12 @@ public class AuthenticationService {
     public AuthenticationResponse authenticateDevice(String deviceId, String vehicleId, String deviceSecret) {
         log.debug("Authenticating device: {} for vehicle: {}", deviceId, vehicleId);
 
-        // TODO: Implement device credential validation
-        // For now, we'll create a simple validation
-        if (!isValidDeviceCredentials(deviceId, vehicleId, deviceSecret)) {
-            throw new BadCredentialsException("Invalid device credentials");
-        }
+        var vehicle = findValidDeviceCredentials(deviceId, vehicleId, deviceSecret)
+                .orElseThrow(() -> new BadCredentialsException("Invalid device credentials"));
 
         // Create device principal
         TollUserPrincipal devicePrincipal = userDetailsService.createDevicePrincipal(deviceId, vehicleId);
+        devicePrincipal.setDeviceCredentialVersion(vehicle.getDeviceCredentialVersion());
 
         // Generate tokens
         String accessToken = jwtAuthenticationService.generateAccessToken(devicePrincipal);
@@ -299,15 +302,7 @@ public class AuthenticationService {
      */
     @Transactional
     public void logout(String userId) {
-        log.debug("Logout for user: {}", userId);
-        
-        // Update last login to track logout
-        userDetailsService.updateLastLogin(userId);
-        
-        // TODO: In production, implement token blacklisting
-        // For now, we rely on token expiration
-        
-        log.info("Logout successful for user: {}", userId);
+        throw new UnsupportedOperationException("Token revocation is not available");
     }
 
     /**
@@ -342,15 +337,7 @@ public class AuthenticationService {
      */
     @Transactional
     public void requestPasswordReset(String email) {
-        log.debug("Password reset request for email: {}", email);
-
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("Email not found"));
-
-        // TODO: Implement password reset token generation and email sending
-        // For now, just log the request
-        
-        log.info("Password reset requested for user: {}", user.getUserId());
+        throw new UnsupportedOperationException("Password reset is not available");
     }
 
     /**
@@ -360,12 +347,7 @@ public class AuthenticationService {
      */
     @Transactional
     public void resetPassword(String token, String newPassword) {
-        log.debug("Password reset with token");
-
-        // TODO: Implement token validation and password reset
-        // For now, just log the attempt
-        
-        log.info("Password reset completed");
+        throw new UnsupportedOperationException("Password reset is not available");
     }
 
     /**
@@ -382,19 +364,21 @@ public class AuthenticationService {
     }
 
     /**
-     * Validate device credentials (simplified implementation)
+     * Validate a device against its currently registered vehicle and secret hash.
      * @param deviceId device ID
      * @param vehicleId vehicle ID
      * @param deviceSecret device secret
-     * @return true if credentials are valid
+     * @return the vehicle whose credentials were validated
      */
-    private boolean isValidDeviceCredentials(String deviceId, String vehicleId, String deviceSecret) {
-        // TODO: Implement proper device credential validation
-        // This could involve checking against a device registry, validating secrets, etc.
-        
-        // For now, simple validation
-        return deviceId != null && !deviceId.trim().isEmpty() &&
-               vehicleId != null && !vehicleId.trim().isEmpty() &&
-               deviceSecret != null && deviceSecret.length() >= 16;
+    private java.util.Optional<com.example.tollTool.entity.Vehicle> findValidDeviceCredentials(String deviceId, String vehicleId, String deviceSecret) {
+        if (deviceId == null || vehicleId == null || deviceSecret == null ||
+                !deviceSecret.matches("^[A-Za-z0-9_-]{32,72}$")) {
+            return java.util.Optional.empty();
+        }
+        return vehicleRepository.findById(vehicleId)
+                .filter(vehicle -> vehicle.isActive() && deviceId.equals(vehicle.getDeviceId()))
+                .filter(vehicle -> vehicle.getDeviceSecretHash() != null)
+                .filter(vehicle -> vehicle.getDeviceCredentialVersion() != null)
+                .filter(vehicle -> passwordEncoder.matches(deviceSecret, vehicle.getDeviceSecretHash()));
     }
 }

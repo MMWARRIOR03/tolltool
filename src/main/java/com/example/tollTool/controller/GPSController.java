@@ -34,19 +34,14 @@ public class GPSController {
      * Process a single GPS location update from a vehicle unit
      */
     @PostMapping("/location")
+    @PreAuthorize("hasRole('ADMIN') or @deviceAuthorizationService.canSubmit(authentication, #request)")
     public ResponseEntity<LocationUpdateResponse> processLocationUpdate(
-            @Valid @RequestBody LocationUpdateRequest request,
-            @RequestHeader(value = "X-Device-Token", required = false) String deviceToken) {
+            @Valid @RequestBody LocationUpdateRequest request) {
         
         log.info("Received location update for vehicle: {} from device: {}", 
                 request.getVehicleId(), request.getDeviceId());
         
         try {
-            // Set device token from header if provided
-            if (deviceToken != null) {
-                request.setDeviceToken(deviceToken);
-            }
-            
             LocationUpdateResponse response = gpsProcessingService.processLocationUpdate(request);
             
             // Return appropriate HTTP status based on processing result
@@ -76,19 +71,14 @@ public class GPSController {
      * Process multiple GPS location updates in a batch
      */
     @PostMapping("/location/batch")
+    @PreAuthorize("hasRole('ADMIN') or @deviceAuthorizationService.canSubmitBatch(authentication, #request)")
     public ResponseEntity<BatchLocationUpdateResponse> processBatchLocationUpdate(
-            @Valid @RequestBody BatchLocationUpdateRequest request,
-            @RequestHeader(value = "X-Device-Token", required = false) String deviceToken) {
+            @Valid @RequestBody BatchLocationUpdateRequest request) {
         
         log.info("Received batch location update with batch ID: {} containing {} locations", 
                 request.getBatchId(), request.getBatchSize());
         
         try {
-            // Set device token for all locations if provided
-            if (deviceToken != null) {
-                request.getLocationUpdates().forEach(loc -> loc.setDeviceToken(deviceToken));
-            }
-            
             List<LocationUpdateResponse> results = gpsProcessingService
                 .processBatchLocationUpdate(request.getLocationUpdates());
             

@@ -12,6 +12,8 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.ToString;
 
 /**
  * User entity representing vehicle owners/users in the toll system.
@@ -76,6 +78,11 @@ public class User {
     @Builder.Default
     private UserStatus status = UserStatus.ACTIVE;
 
+    @Column(name = "is_admin", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    @JsonIgnore
+    private Boolean admin = false;
+
     @Column(name = "email_verified", nullable = false)
     @NotNull(message = "Email verified flag cannot be null")
     @Builder.Default
@@ -98,6 +105,8 @@ public class User {
 
     @Column(name = "password_hash", length = 255)
     @Size(max = 255, message = "Password hash cannot exceed 255 characters")
+    @JsonIgnore
+    @ToString.Exclude
     private String passwordHash;
 
     @Column(name = "profile_image_url", length = 500)

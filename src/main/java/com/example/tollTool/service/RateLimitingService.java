@@ -3,10 +3,13 @@ package com.example.tollTool.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.util.concurrent.TimeUnit;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * Service for API rate limiting using Redis-based sliding window algorithm.
@@ -20,10 +23,22 @@ public class RateLimitingService {
     private final RedisTemplate<String, String> redisTemplate;
 
     // Rate limit configurations
-    private static final int GPS_REQUESTS_PER_MINUTE = 60; // GPS updates
-    private static final int API_REQUESTS_PER_MINUTE = 100; // General API requests
-    private static final int AUTH_REQUESTS_PER_MINUTE = 10; // Authentication requests
-    private static final int PAYMENT_REQUESTS_PER_MINUTE = 20; // Payment requests
+    @Value("${toll.security.rate-limit.gps-requests-per-minute:60}")
+    private int gpsRequestsPerMinute = 60;
+    @Value("${toll.security.rate-limit.api-requests-per-minute:100}")
+    private int apiRequestsPerMinute = 100;
+    @Value("${toll.security.rate-limit.auth-requests-per-minute:10}")
+    private int authRequestsPerMinute = 10;
+    @Value("${toll.security.rate-limit.payment-requests-per-minute:20}")
+    private int paymentRequestsPerMinute = 20;
+
+    private static final DefaultRedisScript<Long> ALLOW_REQUEST = new DefaultRedisScript<>("""
+        redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+        if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
+        redis.call('ZADD', KEYS[1], ARGV[2], ARGV[4])
+        redis.call('PEXPIRE', KEYS[1], ARGV[5])
+        return 1
+        """, Long.class);
 
     /**
      * Checks if a GPS request is allowed for the given vehicle ID.
@@ -33,7 +48,7 @@ public class RateLimitingService {
      */
     public boolean isGpsRequestAllowed(String vehicleId) {
         String key = "rate_limit:gps:" + vehicleId;
-        return isRequestAllowed(key, GPS_REQUESTS_PER_MINUTE, Duration.ofMinutes(1));
+        return isRequestAllowed(key, gpsRequestsPerMinute, Duration.ofMinutes(1), true);
     }
 
     /**
@@ -44,7 +59,7 @@ public class RateLimitingService {
      */
     public boolean isApiRequestAllowed(String clientIp) {
         String key = "rate_limit:api:" + clientIp;
-        return isRequestAllowed(key, API_REQUESTS_PER_MINUTE, Duration.ofMinutes(1));
+        return isRequestAllowed(key, apiRequestsPerMinute, Duration.ofMinutes(1), true);
     }
 
     /**
@@ -55,7 +70,7 @@ public class RateLimitingService {
      */
     public boolean isAuthRequestAllowed(String clientIp) {
         String key = "rate_limit:auth:" + clientIp;
-        return isRequestAllowed(key, AUTH_REQUESTS_PER_MINUTE, Duration.ofMinutes(1));
+        return isRequestAllowed(key, authRequestsPerMinute, Duration.ofMinutes(1), false);
     }
 
     /**
@@ -66,7 +81,7 @@ public class RateLimitingService {
      */
     public boolean isPaymentRequestAllowed(String userId) {
         String key = "rate_limit:payment:" + userId;
-        return isRequestAllowed(key, PAYMENT_REQUESTS_PER_MINUTE, Duration.ofMinutes(1));
+        return isRequestAllowed(key, paymentRequestsPerMinute, Duration.ofMinutes(1), true);
     }
 
     /**
@@ -77,35 +92,19 @@ public class RateLimitingService {
      * @param window Time window for the rate limit
      * @return true if request is allowed, false if rate limit exceeded
      */
-    private boolean isRequestAllowed(String key, int maxRequests, Duration window) {
+    private boolean isRequestAllowed(String key, int maxRequests, Duration window, boolean failOpen) {
         try {
             long currentTime = System.currentTimeMillis();
-            long windowStart = currentTime - window.toMillis();
-
-            // Remove expired entries
-            redisTemplate.opsForZSet().removeRangeByScore(key, 0, windowStart);
-
-            // Count current requests in the window
-            Long currentCount = redisTemplate.opsForZSet().count(key, windowStart, currentTime);
-
-            if (currentCount != null && currentCount >= maxRequests) {
-                log.warn("Rate limit exceeded for key: {}, current count: {}, max: {}", 
-                        key, currentCount, maxRequests);
-                return false;
-            }
-
-            // Add current request
-            redisTemplate.opsForZSet().add(key, String.valueOf(currentTime), currentTime);
-
-            // Set expiration for cleanup
-            redisTemplate.expire(key, window.plusMinutes(1));
-
-            return true;
+            Long allowed = redisTemplate.execute(ALLOW_REQUEST, List.of(key),
+                    Long.toString(currentTime - window.toMillis()), Long.toString(currentTime),
+                    Integer.toString(maxRequests), UUID.randomUUID().toString(),
+                    Long.toString(window.plusMinutes(1).toMillis()));
+            return Long.valueOf(1).equals(allowed);
 
         } catch (Exception e) {
             log.error("Error checking rate limit for key: {}", key, e);
-            // In case of Redis failure, allow the request (fail open)
-            return true;
+            // Authentication fails closed; other endpoints retain the availability-first policy.
+            return failOpen;
         }
     }
 

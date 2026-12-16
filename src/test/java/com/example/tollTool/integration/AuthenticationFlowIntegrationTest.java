@@ -165,6 +165,7 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .lastName("Admin")
                 .passwordHash(passwordEncoder.encode("adminpassword123"))
                 .status(UserStatus.ACTIVE)
+                .admin(true)
                 .emailVerified(true)
                 .phoneVerified(true)
                 .build();
@@ -215,13 +216,14 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
     void testCompleteDeviceAuthenticationFlow() throws Exception {
         vehicleRepository.saveAndFlush(Vehicle.builder().vehicleId("VEHICLE_FLOW_001")
                 .registrationNumber("MH12AB1234").vehicleType(VehicleType.CAR)
-                .ownerId("DEVICE_OWNER").deviceId("DEVICE_FLOW_001").build());
+                .ownerId("DEVICE_OWNER").deviceId("DEVICE_FLOW_001")
+                .deviceSecretHash(passwordEncoder.encode("test-device-secret-0123456789abcdef"))
+                .deviceCredentialVersion("device-flow-version").build());
 
         // 1. Authenticate device
         MvcResult deviceAuthResult = mockMvc.perform(post("/api/auth/device")
-                .param("deviceId", "DEVICE_FLOW_001")
-                .param("vehicleId", "VEHICLE_FLOW_001")
-                .param("deviceSecret", "supersecretdevicekey123456"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("deviceId", "DEVICE_FLOW_001", "vehicleId", "VEHICLE_FLOW_001", "deviceSecret", "test-device-secret-0123456789abcdef"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").exists())
                 .andExpect(jsonPath("$.userType").value("DEVICE"))
@@ -308,14 +310,14 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
 
         // 6. Device authentication with invalid secret
         mockMvc.perform(post("/api/auth/device")
-                .param("deviceId", "DEVICE_INVALID")
-                .param("vehicleId", "VEHICLE_INVALID")
-                .param("deviceSecret", "short")) // Too short
-                .andExpect(status().isUnauthorized());
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("deviceId", "DEVICE_INVALID", "vehicleId", "VEHICLE_INVALID", "deviceSecret", "short"))))
+                .andExpect(status().isBadRequest());
 
         // 7. Device authentication with missing parameters
         mockMvc.perform(post("/api/auth/device")
-                .param("deviceId", "DEVICE_MISSING"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"deviceId\":\"DEVICE_MISSING\"}"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -356,6 +358,15 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk());
 
+        mockMvc.perform(get("/api/auth/profile")
+                .header("Authorization", "Bearer " + refreshToken))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("refreshToken", accessToken))))
+                .andExpect(status().isUnauthorized());
+
         // 3. Test token refresh
         mockMvc.perform(post("/api/auth/refresh")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -378,7 +389,9 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 .phoneNumber("+919876543210").firstName("Cross").lastName("User").build());
         vehicleRepository.saveAndFlush(Vehicle.builder().vehicleId("CROSS_VEHICLE_001")
                 .registrationNumber("MH12AB1235").vehicleType(VehicleType.CAR)
-                .ownerId("CROSS_USER_001").deviceId("CROSS_DEVICE_001").build());
+                .ownerId("CROSS_USER_001").deviceId("CROSS_DEVICE_001")
+                .deviceSecretHash(passwordEncoder.encode("test-device-secret-0123456789abcdef"))
+                .deviceCredentialVersion("cross-device-version").build());
         // Create tokens for different user types
         TollUserPrincipal userPrincipal = TollUserPrincipal.builder()
                 .userId("CROSS_USER_001")
@@ -402,6 +415,7 @@ class AuthenticationFlowIntegrationTest extends BaseIntegrationTest {
                 "CROSS_VEHICLE_001"
         );
 
+        devicePrincipal.setDeviceCredentialVersion("cross-device-version");
         String userToken = jwtAuthenticationService.generateAccessToken(userPrincipal);
         String adminToken = jwtAuthenticationService.generateAccessToken(adminPrincipal);
         String deviceToken = jwtAuthenticationService.generateAccessToken(devicePrincipal);

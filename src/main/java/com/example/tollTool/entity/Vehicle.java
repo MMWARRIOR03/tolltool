@@ -10,6 +10,8 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.ToString;
 
 /**
  * Vehicle entity representing registered vehicles in the toll system.
@@ -49,6 +51,16 @@ public class Vehicle {
     @Column(name = "device_id", length = 50)
     @Size(max = 50, message = "Device ID cannot exceed 50 characters")
     private String deviceId;
+
+    @Column(name = "device_secret_hash", length = 100)
+    @JsonIgnore
+    @ToString.Exclude
+    private String deviceSecretHash;
+
+    @Column(name = "device_credential_version", length = 36)
+    @JsonIgnore
+    @ToString.Exclude
+    private String deviceCredentialVersion;
 
     @Column(name = "device_imei", length = 20)
     @Size(max = 20, message = "Device IMEI cannot exceed 20 characters")

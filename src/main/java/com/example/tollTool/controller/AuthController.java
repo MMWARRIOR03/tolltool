@@ -98,18 +98,13 @@ public class AuthController {
      * @return success response
      */
     @PostMapping("/logout")
-    @Operation(summary = "User logout", description = "Logout user and invalidate tokens")
+    @Operation(summary = "User logout", description = "Token revocation is not yet available")
     @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "Logout successful"),
+        @ApiResponse(responseCode = "501", description = "Token revocation is not available"),
         @ApiResponse(responseCode = "401", description = "User not authenticated")
     })
     public ResponseEntity<String> logout(@AuthenticationPrincipal TollUserPrincipal userPrincipal) {
-        if (userPrincipal != null) {
-            log.info("Logout for user: {}", userPrincipal.getUserId());
-            authenticationService.logout(userPrincipal.getUserId());
-        }
-        
-        return ResponseEntity.ok("Logout successful");
+        return ResponseEntity.status(501).body("Token revocation is not available");
     }
 
     /**
@@ -159,15 +154,13 @@ public class AuthController {
         @ApiResponse(responseCode = "404", description = "Device or vehicle not found")
     })
     public ResponseEntity<AuthenticationResponse> authenticateDevice(
-            @RequestParam String deviceId,
-            @RequestParam String vehicleId,
-            @RequestParam String deviceSecret) {
+            @Valid @RequestBody com.example.tollTool.dto.DeviceAuthenticationRequest request) {
         
-        log.info("Device authentication attempt for device: {} vehicle: {}", deviceId, vehicleId);
+        log.info("Device authentication attempt for device: {} vehicle: {}", request.getDeviceId(), request.getVehicleId());
         
-        AuthenticationResponse response = authenticationService.authenticateDevice(deviceId, vehicleId, deviceSecret);
+        AuthenticationResponse response = authenticationService.authenticateDevice(request.getDeviceId(), request.getVehicleId(), request.getDeviceSecret());
         
-        log.info("Device authentication successful for device: {} vehicle: {}", deviceId, vehicleId);
+        log.info("Device authentication successful for device: {} vehicle: {}", request.getDeviceId(), request.getVehicleId());
         return ResponseEntity.ok(response);
     }
 
@@ -225,18 +218,12 @@ public class AuthController {
      * @return success response
      */
     @PostMapping("/forgot-password")
-    @Operation(summary = "Forgot password", description = "Request password reset")
+    @Operation(summary = "Forgot password", description = "Password reset is not yet available")
     @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "Password reset email sent"),
-        @ApiResponse(responseCode = "404", description = "Email not found")
+        @ApiResponse(responseCode = "501", description = "Password reset is not available")
     })
     public ResponseEntity<String> forgotPassword(@RequestParam String email) {
-        log.info("Password reset request for email: {}", email);
-        
-        authenticationService.requestPasswordReset(email);
-        
-        log.info("Password reset email sent to: {}", email);
-        return ResponseEntity.ok("Password reset email sent");
+        return ResponseEntity.status(501).body("Password reset is not available");
     }
 
     /**
@@ -246,20 +233,14 @@ public class AuthController {
      * @return success response
      */
     @PostMapping("/reset-password")
-    @Operation(summary = "Reset password", description = "Reset password with token")
+    @Operation(summary = "Reset password", description = "Password reset is not yet available")
     @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "Password reset successful"),
-        @ApiResponse(responseCode = "400", description = "Invalid or expired reset token")
+        @ApiResponse(responseCode = "501", description = "Password reset is not available")
     })
     public ResponseEntity<String> resetPassword(
             @RequestParam String token,
             @RequestParam String newPassword) {
         
-        log.info("Password reset attempt with token");
-        
-        authenticationService.resetPassword(token, newPassword);
-        
-        log.info("Password reset successful");
-        return ResponseEntity.ok("Password reset successful");
+        return ResponseEntity.status(501).body("Password reset is not available");
     }
 }

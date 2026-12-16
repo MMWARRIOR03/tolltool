@@ -92,7 +92,8 @@ public class VehicleManagementController {
             Vehicle vehicle = vehicleService.registerDevice(
                 request.getVehicleId(),
                 request.getDeviceId(),
-                request.getDeviceImei()
+                request.getDeviceImei(),
+                request.getDeviceSecret()
             );
             
             VehicleResponse response = mapToVehicleResponse(vehicle);
