@@ -38,6 +38,20 @@ public class PaymentController {
     private final PaymentStatusTrackingService paymentStatusTrackingService;
     private final PaymentGatewayFactory paymentGatewayFactory;
 
+    @PutMapping("/transaction/{transactionId}/method")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and @paymentAuthorizationService.canAccess(authentication, #transactionId))")
+    public ResponseEntity<Void> selectPaymentMethod(@PathVariable UUID transactionId,
+                                                     @Valid @RequestBody PaymentMethodRequest request) {
+        try {
+            paymentService.selectPaymentMethod(transactionId, request.paymentMethod());
+            return ResponseEntity.noContent().build();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    public record PaymentMethodRequest(@jakarta.validation.constraints.NotNull PaymentMethod paymentMethod) {}
+
     /**
      * Process payment for a toll transaction
      */

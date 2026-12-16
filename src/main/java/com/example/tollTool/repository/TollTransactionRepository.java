@@ -6,6 +6,8 @@ import com.example.tollTool.entity.PaymentMethod;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
@@ -23,6 +25,10 @@ import java.util.stream.Collectors;
  */
 @Repository
 public interface TollTransactionRepository extends JpaRepository<TollTransaction, UUID>, JpaSpecificationExecutor<TollTransaction> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM TollTransaction t WHERE t.transactionId = :transactionId")
+    Optional<TollTransaction> findByIdForUpdate(@Param("transactionId") UUID transactionId);
 
     /**
      * Find all transactions for a specific vehicle

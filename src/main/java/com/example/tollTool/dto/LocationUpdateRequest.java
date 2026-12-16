@@ -8,6 +8,7 @@ import lombok.Builder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * Request DTO for GPS location updates from vehicle units.
@@ -67,7 +68,15 @@ public class LocationUpdateRequest {
     @lombok.ToString.Exclude
     private String deviceToken;
 
-    // Optional batch sequence number for ordering
+    // The epoch identifies one persistent device sequence; retain it across retries.
+    private UUID sequenceEpoch;
+
     @Min(value = 0, message = "Sequence number cannot be negative")
     private Long sequenceNumber;
+
+    @AssertTrue(message = "Sequence epoch and sequence number must be supplied together")
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isReplayIdentityComplete() {
+        return (sequenceEpoch == null) == (sequenceNumber == null);
+    }
 }

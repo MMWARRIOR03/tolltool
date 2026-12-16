@@ -86,6 +86,11 @@ public class PaymentValidationService {
                 return PaymentValidationResult.failure("Cannot process cancelled transaction");
             }
 
+            if (transaction.getPaymentStatus() != com.example.tollTool.entity.PaymentStatus.PENDING
+                    && transaction.getPaymentStatus() != com.example.tollTool.entity.PaymentStatus.FAILED) {
+                return PaymentValidationResult.failure("Payment cannot be processed in the current status");
+            }
+
             // Validate fraud score if present
             if (transaction.getFraudScore() != null && 
                 transaction.getFraudScore().compareTo(BigDecimal.valueOf(0.8)) > 0) {

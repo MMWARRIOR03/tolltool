@@ -46,6 +46,7 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
     @Autowired TollZoneRepository zones;
     @Autowired RouteSegmentRepository segments;
     @Autowired TollTransactionRepository transactions;
+    @Autowired LocationDataRepository locations;
     @SpyBean TollCalculationService tollCalculation;
     @SpyBean LocationDataCacheService cache;
     @SpyBean FraudDetectionService fraudDetection;
@@ -57,6 +58,77 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
     void trustedGpsByDefault() {
         doReturn(FraudAnalysisResult.builder().fraudDetected(false).build())
                 .when(fraudDetection).analyzeLocationData(any(LocationData.class));
+    }
+
+    @Test
+    void concurrentTollPaymentRequestsOnlyProcessOnce() throws Exception {
+        String vehicleId = "PAYRACE_" + UUID.randomUUID().toString().substring(0, 8);
+        vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("MH12AB6791")
+                .vehicleType(VehicleType.CAR).ownerId("FLOW_OWNER").deviceId("FLOW_DEVICE").build());
+        GeometryFactory geometry = new GeometryFactory(new PrecisionModel(), 4326);
+        TollZone zone = zones.saveAndFlush(TollZone.builder().zoneName("Payment race zone").roadType(RoadType.HIGHWAY)
+                .baseRate(new BigDecimal("2.50")).geofence(geometry.createPolygon(new Coordinate[]{
+                        new Coordinate(82.0, 28.0), new Coordinate(82.01, 28.0),
+                        new Coordinate(82.01, 28.01), new Coordinate(82.0, 28.01), new Coordinate(82.0, 28.0)})).build());
+        var now = LocalDateTime.now();
+        var segment = segments.saveAndFlush(RouteSegment.builder().vehicleId(vehicleId).tollZoneId(zone.getZoneId())
+                .entryPoint(geometry.createPoint(new Coordinate(82.001, 28.005)))
+                .exitPoint(geometry.createPoint(new Coordinate(82.009, 28.005)))
+                .entryTime(now.minusMinutes(2)).exitTime(now).distanceKm(BigDecimal.ONE)
+                .status(SegmentStatus.COMPLETED).build());
+        var transaction = transactions.saveAndFlush(TollTransaction.builder().vehicleId(vehicleId)
+                .routeSegmentId(segment.getSegmentId()).tollZoneId(zone.getZoneId()).distanceKm(BigDecimal.ONE)
+                .baseAmount(new BigDecimal("10.00")).totalAmount(new BigDecimal("10.00"))
+                .paymentMethod(PaymentMethod.UPI).transactionTime(now).build());
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> { start.await(); return payments.processPaymentByTransactionId(transaction.getTransactionId()).get(20, TimeUnit.SECONDS); });
+            var second = pool.submit(() -> { start.await(); return payments.processPaymentByTransactionId(transaction.getTransactionId()).get(20, TimeUnit.SECONDS); });
+            start.countDown();
+            assertNotEquals(first.get(25, TimeUnit.SECONDS).isSuccess(), second.get(25, TimeUnit.SECONDS).isSuccess());
+            assertEquals(PaymentStatus.COMPLETED, transactions.findById(transaction.getTransactionId()).orElseThrow().getPaymentStatus());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void sequencedGpsRetriesAreDeduplicatedAndConflictingPayloadsRejected() throws Exception {
+        String vehicleId = "REPLAY_" + UUID.randomUUID().toString().substring(0, 8);
+        vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("MH12AB6789")
+                .vehicleType(VehicleType.CAR).ownerId("FLOW_OWNER").deviceId("FLOW_DEVICE").build());
+        var request = location(vehicleId, "76.500", LocalDateTime.now().minusMinutes(10));
+        request.setSequenceEpoch(UUID.randomUUID());
+        request.setSequenceNumber(1L);
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> { start.await(); return gps.processLocationUpdate(request); });
+            var second = pool.submit(() -> { start.await(); return gps.processLocationUpdate(request); });
+            start.countDown();
+            var result = first.get(20, TimeUnit.SECONDS);
+            var retry = second.get(20, TimeUnit.SECONDS);
+            assertEquals("SUCCESS", result.getStatus());
+            assertEquals("SUCCESS", retry.getStatus());
+            assertEquals(result.getLocationId(), retry.getLocationId());
+            assertEquals(1, locations.findByVehicleIdAndTimestampBetween(vehicleId,
+                    request.getTimestamp().minusMinutes(1), request.getTimestamp().plusMinutes(1)).size());
+            var changed = location(vehicleId, "76.501", request.getTimestamp());
+            changed.setSequenceEpoch(request.getSequenceEpoch());
+            changed.setSequenceNumber(request.getSequenceNumber());
+            assertEquals("VALIDATION_ERROR", gps.processLocationUpdate(changed).getStatus());
+            var later = location(vehicleId, "76.502", request.getTimestamp().plusMinutes(1));
+            later.setSequenceEpoch(request.getSequenceEpoch());
+            later.setSequenceNumber(2L);
+            assertEquals("SUCCESS", gps.processLocationUpdate(later).getStatus());
+            assertEquals(result.getLocationId(), gps.processLocationUpdate(request).getLocationId());
+            var incomplete = location(vehicleId, "76.503", request.getTimestamp().plusMinutes(2));
+            incomplete.setSequenceNumber(3L);
+            assertEquals("VALIDATION_ERROR", gps.processLocationUpdate(incomplete).getStatus());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
@@ -102,8 +174,6 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
             pool.shutdownNow();
         }
         var transaction = transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).get(0);
-        transaction.setPaymentMethod(PaymentMethod.UPI);
-        transactions.saveAndFlush(transaction);
         String owner = userToken("FLOW_OWNER");
         String other = userToken("OTHER_OWNER");
         String path = "/api/payments/";
@@ -126,6 +196,12 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(post(path + "process/" + transaction.getTransactionId()).header("Authorization", "Bearer " + other))
                 .andExpect(status().isForbidden());
+        mvc.perform(put(path + "transaction/" + transaction.getTransactionId() + "/method")
+                .header("Authorization", "Bearer " + other).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"UPI\"}")).andExpect(status().isForbidden());
+        mvc.perform(put(path + "transaction/" + transaction.getTransactionId() + "/method")
+                .header("Authorization", "Bearer " + owner).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"UPI\"}")).andExpect(status().isNoContent());
         mvc.perform(get(path + "status/" + transaction.getTransactionId()).header("Authorization", "Bearer " + owner))
                 .andExpect(status().isOk());
         mvc.perform(get(path + "history/" + vehicleId).header("Authorization", "Bearer " + owner))
@@ -141,6 +217,9 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
                         .header("Authorization", "Bearer " + owner)).andExpect(request().asyncStarted()).andReturn();
         mvc.perform(asyncDispatch(paymentRequest)).andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
         assertEquals(PaymentStatus.COMPLETED, transactions.findById(transaction.getTransactionId()).orElseThrow().getPaymentStatus());
+        mvc.perform(put(path + "transaction/" + transaction.getTransactionId() + "/method")
+                .header("Authorization", "Bearer " + owner).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"UPI\"}")).andExpect(status().isBadRequest());
         assertFalse(payments.processPaymentByTransactionId(transaction.getTransactionId()).get(15, TimeUnit.SECONDS).isSuccess());
         assertTrue(payments.processRefund(transaction.getTransactionId(), "mock refund").get(15, TimeUnit.SECONDS).isSuccess());
         assertEquals(PaymentStatus.REFUNDED, transactions.findById(transaction.getTransactionId()).orElseThrow().getPaymentStatus());
@@ -161,12 +240,17 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
         gps.processLocationUpdate(location(vehicleId, "78.01", now.minusMinutes(10)));
         doThrow(new IllegalStateException("calculation unavailable")).when(tollCalculation)
                 .calculateTollByIds(eq(vehicleId), any(UUID.class));
-        assertThrows(RuntimeException.class, () -> gps.processLocationUpdate(location(vehicleId, "78.101", now.minusMinutes(1))));
+        var exit = location(vehicleId, "78.101", now.minusMinutes(1));
+        exit.setSequenceEpoch(UUID.randomUUID());
+        exit.setSequenceNumber(1L);
+        assertThrows(RuntimeException.class, () -> gps.processLocationUpdate(exit));
         assertEquals(1, segments.findByVehicleIdAndStatus(vehicleId, SegmentStatus.ACTIVE).size());
         assertTrue(segments.findByVehicleIdAndStatus(vehicleId, SegmentStatus.COMPLETED).isEmpty());
         assertTrue(transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).isEmpty());
         doCallRealMethod().when(tollCalculation).calculateTollByIds(eq(vehicleId), any(UUID.class));
-        assertEquals("SUCCESS", gps.processLocationUpdate(location(vehicleId, "78.101", now.minusMinutes(1))).getStatus());
+        var retried = gps.processLocationUpdate(exit);
+        assertEquals("SUCCESS", retried.getStatus());
+        assertEquals(retried.getLocationId(), gps.processLocationUpdate(exit).getLocationId());
         assertEquals(1, transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).size());
     }
 
@@ -189,6 +273,26 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void implausibleRouteSpeedIsHeldInsteadOfCreatingAToll() {
+        String vehicleId = "FAST_" + UUID.randomUUID().toString().substring(0, 8);
+        vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("MH12AB6790")
+                .vehicleType(VehicleType.CAR).ownerId("FLOW_OWNER").deviceId("FLOW_DEVICE").build());
+        GeometryFactory geometry = new GeometryFactory(new PrecisionModel(), 4326);
+        zones.saveAndFlush(TollZone.builder().zoneName("Fast route zone").roadType(RoadType.HIGHWAY)
+                .baseRate(new BigDecimal("2.50")).geofence(geometry.createPolygon(new Coordinate[]{
+                        new Coordinate(81.0, 28.0), new Coordinate(81.1, 28.0),
+                        new Coordinate(81.1, 28.1), new Coordinate(81.0, 28.1), new Coordinate(81.0, 28.0)})).build());
+        var now = LocalDateTime.now();
+        gps.processLocationUpdate(location(vehicleId, "80.999", now.minusMinutes(6)));
+        gps.processLocationUpdate(location(vehicleId, "81.010", now.minusMinutes(4)));
+        gps.processLocationUpdate(location(vehicleId, "81.101", now.minusMinutes(2)));
+        var held = segments.findByVehicleIdAndStatus(vehicleId, SegmentStatus.FRAUD_SUSPECTED);
+        assertEquals(1, held.size());
+        assertTrue(transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> tollCalculation.calculateToll(held.get(0)));
+    }
+
+    @Test
     void flaggedLocationHoldsActiveSegmentWithoutCharging() {
         String vehicleId = "FRAUD_" + UUID.randomUUID().toString().substring(0, 8);
         vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("UP11ZZ9876")
@@ -205,8 +309,14 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
                 .detectedFraudTypes(java.util.List.of(FraudType.REPORTING_ANOMALY)).severityScore(5).build())
                 .when(fraudDetection).analyzeLocationData(argThat(point -> point != null &&
                         new BigDecimal("80.101").compareTo(point.getLongitude()) == 0));
-        var response = gps.processLocationUpdate(location(vehicleId, "80.101", now.minusMinutes(1)));
+        var flagged = location(vehicleId, "80.101", now.minusMinutes(1));
+        flagged.setSequenceEpoch(UUID.randomUUID());
+        flagged.setSequenceNumber(1L);
+        var response = gps.processLocationUpdate(flagged);
         assertTrue(response.getMessage().contains("review"));
+        var retried = gps.processLocationUpdate(flagged);
+        assertTrue(retried.getMessage().contains("review"));
+        assertEquals(response.getLocationId(), retried.getLocationId());
         assertEquals(1, segments.findByVehicleIdAndStatus(vehicleId, SegmentStatus.FRAUD_SUSPECTED).size());
         assertTrue(transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).isEmpty());
     }

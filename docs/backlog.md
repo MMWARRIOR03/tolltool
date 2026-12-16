@@ -41,7 +41,8 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 - [ ] Design and validate Flyway adoption for the local Hibernate-created schema without discarding audit records; direct SQL rehearsal is not a migration strategy.
 - [ ] Review and validate existing-database upgrades, including schemas beyond V2, ownership and pricing reconciliation, and backup/restore.
 - [x] Add and test a one-transaction-per-segment database constraint; V17 deliberately refuses existing duplicates rather than deleting financial records.
-- [ ] Reconcile existing duplicate transactions and add database protection for GPS update deduplication.
+- [x] Add database protection and concurrent retry handling for GPS updates that carry a sequence epoch and number.
+- [ ] Reconcile existing duplicate transactions and historical GPS records where necessary.
 - [ ] Define location retention and archival requirements.
 
 ## Phase 4: toll flow
@@ -49,6 +50,8 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 - [x] Connect GPS service zone exits to toll calculation and verify the service-level path.
 - [ ] Reconcile existing duplicates and verify all transaction creation paths and event delivery are reliable and idempotent; a database uniqueness constraint has been added and tested.
 - [x] Exercise owner-authorized payment processing and history over HTTP for the service-level GPS journey.
+- [x] Allow the owner or an administrator to choose a payment method over HTTP before mock toll processing.
+- [x] Exercise a local authenticated device-to-toll and owner-authorized mock-payment journey on the fresh Flyway schema.
 - [ ] Restore the remaining HTTP-level journey, dynamic pricing and fleet coverage from the outdated workflow tests once those contracts are implemented.
 - [ ] Align history summaries and pagination with all requested filters and test edge cases.
 - [ ] Verify the full entry-to-transaction flow, including duplicate delivery.
@@ -59,8 +62,9 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 - [ ] Replace simulated gateway results with a sandbox integration.
 - [x] Disable simulated toll payments and top-ups by default and keep raw card number and CVV out of request serialization and `toString`.
 - [x] Exercise the service-level GPS-to-mock-payment and refund path with deterministic mock outcomes.
+- [x] Serialize competing mock toll-payment requests and reject processing while a transaction is already in progress; a concurrent integration check produced one successful payment.
 - [x] Test successful and declined mock top-ups and protect concurrent balance updates from being lost.
-- [ ] Add durable top-up records and request idempotency; repeated top-up requests are not yet deduplicated.
+- [x] Add durable mock top-up records and per-user request idempotency; test concurrent retries and declined-result replay.
 - [ ] Implement safe retries, idempotency, refunds and reconciliation; test failure cases.
 
 ## Phase 6: GPS and fraud
@@ -68,8 +72,11 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 - [x] Route batch GPS updates through the same device validation, fraud and journey-processing path as individual updates; focused service and controller tests pass.
 
 - [x] Sum accepted GPS points for the service-level route distance and hold fraud-flagged journeys for review without automatically charging them.
-- [ ] Support safe, deduplicated offline replay and verify distance and review behavior for gaps, boundary cases and device failures.
+- [x] Hold completed routes with inferred fraud indicators for review and reject direct toll calculation until review.
+- [x] Deduplicate matching sequenced GPS retries and reject sequence reuse with changed data; preserve the hold on retried fraud-flagged points.
+- [ ] Complete offline replay handling and verify distance and review behavior for gaps, out-of-order points, boundary cases and device failures.
 - [ ] Build the operator review workflow for fraud-flagged journeys and tune false positives with representative traces.
+- [ ] Verify fraud listener persistence, duplicate delivery and recovery using representative broker-backed tests; event builders now populate IDs and timestamps.
 - [ ] Stabilize boundary transitions and validate fraud rules with representative traces.
 
 ## Phase 7: operations and integrations

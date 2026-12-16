@@ -24,7 +24,12 @@ public class AccountBalanceTopUpRequest {
     @NotNull(message = "Amount cannot be null")
     @DecimalMin(value = "10.0", message = "Minimum top-up amount is ₹10")
     @DecimalMax(value = "50000.0", message = "Maximum top-up amount is ₹50,000")
+    @Digits(integer = 8, fraction = 2, message = "Amount must have at most two decimal places")
     private BigDecimal amount;
+
+    @NotBlank(message = "Idempotency key is required")
+    @Pattern(regexp = "^[A-Za-z0-9._:-]{1,128}$", message = "Invalid idempotency key")
+    private String idempotencyKey;
 
     @NotNull(message = "Payment method cannot be null")
     private PaymentMethod paymentMethod;

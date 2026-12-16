@@ -2,6 +2,10 @@
 
 Update, 16 December 2026: `fresh-local`, Docker and production now select a separate fresh migration chain; the earlier configuration observations below describe the prior baseline. A new local `toll_system_fresh` database was migrated on application startup, and both the Docker and fresh-local profiles returned HTTP 200 from health checks. Existing-database upgrade paths remain unverified.
 
+Later on 16 December, V23–V25 were applied to the separate fresh local database. A local mock user, device, vehicle, toll zone and pricing rule were created; a GPS journey through the HTTP API authenticated the device, deduplicated a repeated sequenced point, created one toll, selected UPI and completed a mock payment. A mock top-up also succeeded. Test credentials were generated locally and stored outside the repository. This run used mock payments and does not validate a real gateway, production deployment or full offline replay.
+
+Focused integration runs passed 54 tests across GPS journeys, recovery migrations, mock top-ups and authorization; a later 24-test run covered GPS journeys, fresh and exact-V2 migrations, payment-method authorization and payment service behavior. The fresh-schema test also creates a pricing rule through JPA and completes a GPS-to-mock-payment journey. These are focused runs, not a full-suite or load-test result.
+
 Recorded 15 December 2026 from the repository on macOS, Java 17.0.13 and Maven 3.9.11. Commands were run offline using the existing Maven cache. These results describe this checkout and environment, not a CI run.
 
 ## Build and tests

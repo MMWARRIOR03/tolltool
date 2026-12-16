@@ -77,9 +77,36 @@ public class GPSProcessingService {
             if (validationResponse != null) {
                 return validationResponse;
             }
+
+            if (!request.isReplayIdentityComplete() || (request.getSequenceNumber() != null && request.getSequenceNumber() < 0)) {
+                return LocationUpdateResponse.validationError(request.getVehicleId(),
+                        List.of("Sequence epoch and non-negative sequence number must be supplied together"), List.of());
+            }
+            String replayFingerprint = request.getSequenceEpoch() == null ? null : replayFingerprint(request);
+            if (replayFingerprint != null) {
+                var existing = locationDataRepository.findByVehicleIdAndReplayDeviceIdAndSequenceEpochAndSequenceNumber(
+                        request.getVehicleId(), request.getDeviceId(), request.getSequenceEpoch(), request.getSequenceNumber());
+                if (existing.isPresent()) {
+                    var point = existing.get();
+                    if (!replayFingerprint.equals(point.getReplayFingerprint())) {
+                        return LocationUpdateResponse.validationError(request.getVehicleId(),
+                                List.of("Sequence identity was already used for a different location update"), List.of());
+                    }
+                    var response = LocationUpdateResponse.success(point.getLocationId(), point.getVehicleId(), point.getReplayTollZone());
+                    response.setMessage(Boolean.TRUE.equals(point.getIsValid()) ? "Location already processed" :
+                            "Location already held for review; active journeys will not be billed automatically");
+                    return response;
+                }
+            }
             
             // Step 2: Convert and validate GPS data
             LocationData locationData = convertToLocationData(request);
+            if (replayFingerprint != null) {
+                locationData.setReplayDeviceId(request.getDeviceId());
+                locationData.setSequenceEpoch(request.getSequenceEpoch());
+                locationData.setSequenceNumber(request.getSequenceNumber());
+                locationData.setReplayFingerprint(replayFingerprint);
+            }
             GPSValidationService.GPSValidationResult validationResult = 
                 gpsValidationService.validateLocationData(locationData);
             
@@ -156,6 +183,9 @@ public class GPSProcessingService {
                 
                 // Step 8: Process route entry/exit events
                 processRouteEntryExitEvents(savedLocation, zoneResult, previousLocation);
+                if (replayFingerprint != null && zoneResult != null) {
+                    savedLocation.setReplayTollZone(zoneResult.getCurrentZoneId());
+                }
             } catch (Exception e) {
                 log.error("Error in toll zone detection/route processing for vehicle: {}", request.getVehicleId(), e);
                 throw e;
@@ -220,7 +250,8 @@ public class GPSProcessingService {
      * Validate vehicle and device authentication
      */
     private LocationUpdateResponse validateVehicleAndDevice(LocationUpdateRequest request) {
-        Optional<Vehicle> vehicleOpt = vehicleRepository.findById(request.getVehicleId());
+        // Serialize each vehicle's point acceptance, including replay checks and route updates.
+        Optional<Vehicle> vehicleOpt = vehicleRepository.findByIdForUpdate(request.getVehicleId());
         if (vehicleOpt.isEmpty()) {
             log.warn("Location update rejected - vehicle not found: {}", request.getVehicleId());
             return LocationUpdateResponse.processingError(
@@ -555,7 +586,15 @@ public class GPSProcessingService {
                             BigDecimal.valueOf(segment.getJourneyDurationHours()), 2, java.math.RoundingMode.HALF_UP));
                 }
                 segment.calculateDataQualityScore();
-                
+
+                if (segment.hasFraudIndicators()) {
+                    segment.addFraudFlag("ROUTE_FRAUD_INDICATORS");
+                    segment.setStatus(SegmentStatus.FRAUD_SUSPECTED);
+                    routeSegmentRepository.save(segment);
+                    log.warn("Holding route segment {} for fraud review", segment.getSegmentId());
+                    return;
+                }
+
                 routeSegmentRepository.save(segment);
                 tollCalculationService.calculateTollByIds(vehicleId, segment.getSegmentId());
                 log.info("Vehicle {} exited toll zone {} at {} - Distance: {} km, Duration: {} minutes", 
@@ -807,6 +846,19 @@ public class GPSProcessingService {
         locationData.validateAndSetValidity();
         
         return locationData;
+    }
+
+    private String replayFingerprint(LocationUpdateRequest request) {
+        String payload = java.util.stream.Stream.of(request.getLatitude(), request.getLongitude(), request.getAltitude(),
+                        request.getSpeed(), request.getHeading(), request.getSatellites(), request.getAccuracy(), request.getTimestamp())
+                .map(value -> value instanceof BigDecimal number ? number.stripTrailingZeros().toPlainString() : String.valueOf(value))
+                .collect(java.util.stream.Collectors.joining("|"));
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     /**

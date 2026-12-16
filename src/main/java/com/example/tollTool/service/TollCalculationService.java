@@ -212,8 +212,7 @@ public class TollCalculationService {
         }
         
         if (routeSegment.hasFraudIndicators()) {
-            log.warn("Route segment {} has fraud indicators: {}", 
-                    routeSegment.getSegmentId(), routeSegment.getFraudFlags());
+            throw new IllegalArgumentException("Route segment has fraud indicators and must be reviewed before billing");
         }
     }
 

@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final TopUpRecordRepository topUpRecordRepository;
     private final VehicleRepository vehicleRepository;
     private final TollTransactionRepository tollTransactionRepository;
     private final RouteSegmentRepository routeSegmentRepository;
@@ -306,6 +307,11 @@ public class UserService {
     public AccountBalanceTopUpResponse topUpBalance(String userId, AccountBalanceTopUpRequest request) {
         log.info("Processing balance top-up for user: {}, amount: {}", userId, request.getAmount());
 
+        if (request.getIdempotencyKey() == null || !request.getIdempotencyKey().matches("[A-Za-z0-9._:-]{1,128}")
+                || request.getAmount() == null || request.getAmount().scale() > 2 || request.getPaymentMethod() == null) {
+            throw new IllegalArgumentException("A valid idempotency key, amount and payment method are required");
+        }
+
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
 
@@ -313,23 +319,46 @@ public class UserService {
             throw new IllegalArgumentException("User account is not active");
         }
 
+        var existing = topUpRecordRepository.findByUserIdAndIdempotencyKey(userId, request.getIdempotencyKey());
+        if (existing.isPresent()) {
+            var record = existing.get();
+            if (record.getAmount().compareTo(request.getAmount()) != 0 || record.getPaymentMethod() != request.getPaymentMethod()) {
+                throw new IllegalArgumentException("Idempotency key was already used with a different amount or payment method");
+            }
+            return topUpResponse(record);
+        }
+
         // Validate payment method specific fields
         if (!request.isValidForPaymentMethod()) {
             throw new IllegalArgumentException("Invalid payment details for selected payment method");
         }
 
+        if (user.getAccountBalance().add(request.getAmount()).compareTo(new BigDecimal("100000.00")) > 0) {
+            throw new IllegalArgumentException("Top-up would exceed the maximum account balance");
+        }
+
         BigDecimal previousBalance = user.getAccountBalance();
         UUID transactionUuid = UUID.randomUUID();
-        String transactionId = "TOPUP_" + transactionUuid.toString().replace("-", "").substring(0, 12).toUpperCase();
+        String transactionId = "TOPUP_" + transactionUuid.toString().replace("-", "").toUpperCase();
 
-        try {
-            // Process payment through payment service
+        {
+            // The account lock serializes same-user keys and balance updates.
             PaymentResult paymentResult = paymentService.processTopUpPayment(user, request, transactionUuid, transactionId);
+
+            TopUpRecord record = TopUpRecord.builder().id(transactionUuid).transactionId(transactionId)
+                    .userId(userId).idempotencyKey(request.getIdempotencyKey()).amount(request.getAmount())
+                    .paymentMethod(request.getPaymentMethod()).successful(paymentResult.isSuccessful())
+                    .paymentReference(paymentResult.getPaymentReference()).gatewayTransactionId(paymentResult.getGatewayTransactionId())
+                    .failureReason(paymentResult.getFailureReason()).canRetry(paymentResult.canRetry())
+                    .createdAt(LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS)).build();
 
             if (paymentResult.isSuccessful()) {
                 // Update user balance
                 user.addBalance(request.getAmount());
                 userRepository.save(user);
+                record.setPreviousBalance(previousBalance);
+                record.setNewBalance(user.getAccountBalance());
+                topUpRecordRepository.save(record);
 
                 log.info("Balance top-up successful for user: {}, new balance: {}", userId, user.getAccountBalance());
 
@@ -341,21 +370,26 @@ public class UserService {
                     log.warn("Failed to send top-up notification to user {}: {}", userId, e.getMessage());
                 }
 
-                return AccountBalanceTopUpResponse.success(transactionId, userId, request.getAmount(),
-                        request.getPaymentMethod(), previousBalance, user.getAccountBalance(),
-                        paymentResult.getPaymentReference(), paymentResult.getGatewayTransactionId());
+                return topUpResponse(record);
             } else {
                 log.warn("Balance top-up failed for user: {}, reason: {}", userId, paymentResult.getFailureReason());
                 
-                return AccountBalanceTopUpResponse.failure(transactionId, userId, request.getAmount(),
-                        request.getPaymentMethod(), paymentResult.getFailureReason(), paymentResult.canRetry());
+                topUpRecordRepository.save(record);
+                return topUpResponse(record);
             }
-        } catch (Exception e) {
-            log.error("Error processing balance top-up for user: {}", userId, e);
-            
-            return AccountBalanceTopUpResponse.failure(transactionId, userId, request.getAmount(),
-                    request.getPaymentMethod(), "Payment processing error: " + e.getMessage(), true);
         }
+    }
+
+    private AccountBalanceTopUpResponse topUpResponse(TopUpRecord record) {
+        AccountBalanceTopUpResponse response = record.isSuccessful()
+                ? AccountBalanceTopUpResponse.success(record.getTransactionId(), record.getUserId(), record.getAmount(),
+                    record.getPaymentMethod(), record.getPreviousBalance(), record.getNewBalance(),
+                    record.getPaymentReference(), record.getGatewayTransactionId())
+                : AccountBalanceTopUpResponse.failure(record.getTransactionId(), record.getUserId(), record.getAmount(),
+                    record.getPaymentMethod(), record.getFailureReason(), record.isCanRetry());
+        response.setTransactionTime(record.getCreatedAt());
+        if (record.isSuccessful()) response.setProcessedAt(record.getCreatedAt());
+        return response;
     }
 
     /**

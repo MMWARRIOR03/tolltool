@@ -103,6 +103,16 @@ class GPSControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
+    void testSequencedLocationRequiresEpoch() throws Exception {
+        validLocationRequest.setSequenceNumber(1L);
+        mockMvc.perform(post("/api/gps/location")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(validLocationRequest)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @WithMockUser(roles = "DEVICE")
     void testProcessLocationUpdate_Success() throws Exception {
         // Mock successful processing

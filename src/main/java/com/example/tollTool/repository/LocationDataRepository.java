@@ -26,6 +26,9 @@ import java.util.stream.Collectors;
 @Repository
 public interface LocationDataRepository extends JpaRepository<LocationData, UUID> {
 
+    Optional<LocationData> findByVehicleIdAndReplayDeviceIdAndSequenceEpochAndSequenceNumber(
+            String vehicleId, String deviceId, UUID sequenceEpoch, Long sequenceNumber);
+
     // ===== Time-based Queries =====
 
     /**

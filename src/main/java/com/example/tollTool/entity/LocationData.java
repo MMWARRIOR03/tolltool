@@ -18,7 +18,7 @@ import java.util.UUID;
  * Maps to the location_data table in the database with spatial data support.
  */
 @Entity
-@Table(name = "location_data", indexes = {
+@Table(name = "location_data", uniqueConstraints = @UniqueConstraint(name = "uk_location_replay_identity", columnNames = {"vehicle_id", "replay_device_id", "sequence_epoch", "sequence_number"}), indexes = {
     @Index(name = "idx_location_data_vehicle_timestamp", columnList = "vehicleId, timestamp"),
     @Index(name = "idx_location_data_timestamp", columnList = "timestamp"),
     @Index(name = "idx_location_data_valid", columnList = "isValid")
@@ -38,6 +38,23 @@ public class LocationData {
     @NotBlank(message = "Vehicle ID cannot be blank")
     @Size(max = 50, message = "Vehicle ID cannot exceed 50 characters")
     private String vehicleId;
+
+    @Column(name = "replay_device_id", length = 50)
+    private String replayDeviceId;
+
+    @Column(name = "sequence_epoch")
+    private UUID sequenceEpoch;
+
+    @Column(name = "sequence_number")
+    private Long sequenceNumber;
+
+    @Column(name = "replay_fingerprint", length = 64)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String replayFingerprint;
+
+    @Column(name = "replay_toll_zone", length = 255)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String replayTollZone;
 
     @Column(name = "latitude", precision = 10, scale = 8, nullable = false)
     @NotNull(message = "Latitude cannot be null")

@@ -29,8 +29,10 @@ import java.util.UUID;
 @SuperBuilder
 public abstract class TollSystemEvent {
     
+    @lombok.Builder.Default
     private String eventId = UUID.randomUUID().toString();
     private String vehicleId;
+    @lombok.Builder.Default
     private LocalDateTime timestamp = LocalDateTime.now();
     private String eventType;
     private String source;

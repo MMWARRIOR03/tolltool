@@ -67,7 +67,7 @@ public class PaymentService {
         log.info("Processing payment for transaction ID: {}", transactionId);
         
         try {
-            TollTransaction transaction = tollTransactionRepository.findById(transactionId)
+            TollTransaction transaction = tollTransactionRepository.findByIdForUpdate(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + transactionId));
             
             return processPayment(transaction);
@@ -78,6 +78,21 @@ public class PaymentService {
                 PaymentResult.failure(transactionId, "Error processing payment: " + e.getMessage())
             );
         }
+    }
+
+    @Transactional
+    public void selectPaymentMethod(UUID transactionId, PaymentMethod paymentMethod) {
+        if (paymentMethod == null) throw new IllegalArgumentException("Payment method is required");
+        TollTransaction transaction = tollTransactionRepository.findByIdForUpdate(transactionId)
+                .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + transactionId));
+        if (transaction.getPaymentStatus() != PaymentStatus.PENDING && transaction.getPaymentStatus() != PaymentStatus.FAILED) {
+            throw new IllegalArgumentException("Payment method cannot be changed in the current status");
+        }
+        if (!paymentValidationService.isPaymentMethodValid(paymentMethod, transaction.getTotalAmount())) {
+            throw new IllegalArgumentException("Payment method is not valid for this amount");
+        }
+        transaction.setPaymentMethod(paymentMethod);
+        tollTransactionRepository.save(transaction);
     }
 
     /**

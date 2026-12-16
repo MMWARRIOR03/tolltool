@@ -178,7 +178,7 @@ public class FraudDetectionEventHandler {
                     .fraudType(event.getPrimaryFraudType() != null ? event.getPrimaryFraudType() : FraudType.GPS_SPOOFING)
                     .severity(event.getSeverityScore() != null ? event.getSeverityScore() : 5)
                     .description(event.getDescription())
-                    .detectedAt(event.getTimestamp())
+                    .detectedAt(event.getDetectedAt() != null ? event.getDetectedAt() : event.getTimestamp())
                     .resolved(false)
                     .build();
             
