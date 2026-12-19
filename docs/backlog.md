@@ -77,10 +77,14 @@ This is the tracked phase-level backlog derived from the local remaining-work in
 - [x] Reject detectable sequence gaps within an epoch so missing points can be sent before later points are retried.
 - [x] Process out-of-order points within a single-device, single-epoch batch in sequence order and return results in request order.
 - [x] Reject contradictory duplicate sequences and sequence/timestamp disagreements in a single-stream batch before processing its points.
+- [x] Persist sequenced offline submissions before processing, expose receipt and administrator inspection endpoints, and prevent pending observations from being overtaken by live updates.
 - [ ] Complete offline replay handling and verify distance and review behavior for gaps, out-of-order points, boundary cases and device failures.
+- [ ] Add automatic restart replay, audited resolution of held inbox points, retention, and reconciliation for late points after billing; validate resets and cross-epoch gaps with representative devices.
 - [x] Add an admin-only, audited review API for completed held routes, with explicit approval or cancellation and idempotent decisions.
 - [x] Record the GPS point that caused new route holds and provide administrators paginated, bounded observations for review; older holds without a recorded boundary remain unresolved.
 - [ ] Build an operator interface and a safe repair workflow for incomplete or untrusted journeys; tune fraud false positives with representative traces.
+- [x] Provide an administrator interface for held-route evidence and decisions, offline review inspection, and a non-billing replacement-point repair preview.
+- [ ] Implement audited, persisted repair and billing reconciliation. A replacement must be submitted by the registered device, pass GPS and fraud validation, and receive explicit administrator approval. Record and verify submission provenance; a matching device ID alone does not prove device authentication. Establish a safe process for older holds without an evidence boundary.
 - [ ] Verify fraud listener persistence, duplicate delivery and recovery using representative broker-backed tests; event builders now populate IDs and timestamps.
 - [ ] Stabilize boundary transitions and validate fraud rules with representative traces.
 

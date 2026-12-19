@@ -2,6 +2,7 @@ package com.example.tollTool.controller;
 
 import com.example.tollTool.entity.RouteReview;
 import com.example.tollTool.service.RouteReviewService;
+import com.example.tollTool.service.RouteRepairPreviewService;
 import com.example.tollTool.service.TollUserPrincipal;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -22,6 +23,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class RouteReviewController {
     private final RouteReviewService service;
+    private final RouteRepairPreviewService repairPreview;
 
     @GetMapping
     public ResponseEntity<?> pending(@RequestParam(defaultValue = "0") int page,
@@ -53,10 +55,37 @@ public class RouteReviewController {
         }
     }
 
+    @GetMapping("/{segmentId}/repair-candidates")
+    public ResponseEntity<?> candidates(@PathVariable UUID segmentId, @RequestParam(defaultValue = "0") int page,
+                                        @RequestParam(defaultValue = "20") int size) {
+        try {
+            return ResponseEntity.ok(service.repairCandidates(segmentId, page, size));
+        } catch (java.util.NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(java.util.Map.of("error", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
+
     @PostMapping("/{segmentId}/approve")
     public ResponseEntity<?> approve(@PathVariable UUID segmentId, @Valid @RequestBody ReviewRequest request,
                                               @AuthenticationPrincipal TollUserPrincipal principal) {
         return decide(segmentId, request, principal, RouteReview.Decision.APPROVED);
+    }
+
+    @PostMapping("/{segmentId}/repair-preview")
+    public ResponseEntity<?> preview(@PathVariable UUID segmentId, @Valid @RequestBody RepairPreviewRequest request) {
+        try {
+            return ResponseEntity.ok(repairPreview.preview(segmentId, request.exitLocationId(), request.replacements()));
+        } catch (java.util.NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(java.util.Map.of("error", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("error", e.getMessage()));
+        }
     }
 
     @PostMapping("/{segmentId}/cancel")
@@ -79,6 +108,8 @@ public class RouteReviewController {
     }
 
     public record ReviewRequest(@NotBlank @Size(max = 1000) String reason) {}
+    public record RepairPreviewRequest(@jakarta.validation.constraints.NotNull UUID exitLocationId,
+                                       @jakarta.validation.constraints.NotNull java.util.Map<UUID, UUID> replacements) {}
     public record PendingRoute(UUID segmentId, String vehicleId, UUID tollZoneId, LocalDateTime entryTime,
                                LocalDateTime exitTime, BigDecimal distanceKm, String fraudFlags) {}
 }

@@ -45,7 +45,7 @@ class SingleHistoryRecoveryIntegrationTest {
         var singleHistory = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                 .locations("filesystem:" + bundle.toAbsolutePath()).load();
         // migrate() validates the already-applied V1/V2 checksums before running anything.
-        assertEquals(22, singleHistory.migrate().migrationsExecuted);
+        assertEquals(23, singleHistory.migrate().migrationsExecuted);
         assertEquals(0, singleHistory.migrate().migrationsExecuted);
         singleHistory.validate();
 
@@ -53,7 +53,7 @@ class SingleHistoryRecoveryIntegrationTest {
              var statement = connection.createStatement()) {
             try (var rows = statement.executeQuery("SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL")) {
                 rows.next();
-                assertEquals(24, rows.getInt(1));
+                assertEquals(25, rows.getInt(1));
             }
             statement.execute("INSERT INTO geofence_violations (violation_id, vehicle_id, violation_type, detected_at) VALUES "
                     + "('00000000-0000-0000-0000-000000000030', 'VEH_001', 'INVALID_COORDINATES', CURRENT_TIMESTAMP)");
@@ -83,7 +83,7 @@ class SingleHistoryRecoveryIntegrationTest {
         Path bundle = prepareBundle(false);
         var recovery = Flyway.configure().dataSource(copyUrl, postgres.getUsername(), postgres.getPassword())
                 .locations("filesystem:" + bundle.toAbsolutePath()).load();
-        assertEquals(22, recovery.migrate().migrationsExecuted);
+        assertEquals(23, recovery.migrate().migrationsExecuted);
         recovery.validate();
         try (var source = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
              var copy = DriverManager.getConnection(copyUrl, postgres.getUsername(), postgres.getPassword());
@@ -93,7 +93,7 @@ class SingleHistoryRecoveryIntegrationTest {
             sourceRows.next();
             copyRows.next();
             assertEquals(2, sourceRows.getInt(1));
-            assertEquals(24, copyRows.getInt(1));
+            assertEquals(25, copyRows.getInt(1));
         }
         try (var copy = DriverManager.getConnection(copyUrl, postgres.getUsername(), postgres.getPassword());
              var statement = copy.createStatement();
@@ -153,7 +153,7 @@ class SingleHistoryRecoveryIntegrationTest {
                             "--spring.data.redis.host=" + redis.getHost(), "--spring.data.redis.port=" + redis.getMappedPort(6379),
                             "--server.port=0", "--management.server.port=0", "--spring.rabbitmq.listener.simple.auto-startup=false")) {
                 org.junit.jupiter.api.Assertions.assertTrue(application.isRunning());
-                assertEquals(23, flyway.info().applied().length);
+                assertEquals(24, flyway.info().applied().length);
                 assertEquals(0, flyway.migrate().migrationsExecuted);
                 flyway.validate();
                 assertEquals(0, application.getBean(com.example.tollTool.repository.UserRepository.class).count());
@@ -208,6 +208,17 @@ class SingleHistoryRecoveryIntegrationTest {
                 org.junit.jupiter.api.Assertions.assertTrue(result.isSuccess());
                 assertEquals(com.example.tollTool.entity.PaymentStatus.COMPLETED,
                         tolls.findById(transaction.getTransactionId()).orElseThrow().getPaymentStatus());
+                var deviceVehicle = application.getBean(com.example.tollTool.repository.VehicleRepository.class).findById("FRESH_VEHICLE").orElseThrow();
+                deviceVehicle.setDeviceSecretHash("test-only-hash");
+                deviceVehicle.setDeviceCredentialVersion(java.util.UUID.randomUUID().toString());
+                application.getBean(com.example.tollTool.repository.VehicleRepository.class).saveAndFlush(deviceVehicle);
+                var latePoint = com.example.tollTool.dto.LocationUpdateRequest.builder().vehicleId("FRESH_VEHICLE").deviceId("FRESH_DEVICE")
+                        .latitude(new java.math.BigDecimal("28.005")).longitude(new java.math.BigDecimal("77.002"))
+                        .speed(new java.math.BigDecimal("45")).accuracy(new java.math.BigDecimal("2")).satellites(8)
+                        .timestamp(now.minusMinutes(5)).sequenceEpoch(java.util.UUID.randomUUID()).sequenceNumber(1L).build();
+                var lateReceipt = application.getBean(com.example.tollTool.service.OfflineGpsReplayService.class).submit(latePoint);
+                assertEquals(com.example.tollTool.entity.OfflineGpsPoint.State.REVIEW_REQUIRED, lateReceipt.state());
+                assertEquals(1, tolls.findByVehicleIdOrderByTransactionTimeDesc("FRESH_VEHICLE").size());
                 var held = application.getBean(com.example.tollTool.repository.RouteSegmentRepository.class).saveAndFlush(
                         com.example.tollTool.entity.RouteSegment.builder().vehicleId("FRESH_VEHICLE").tollZoneId(zone.getZoneId())
                                 .entryPoint(geometry.createPoint(new org.locationtech.jts.geom.Coordinate(77.001, 28.005)))
@@ -282,7 +293,7 @@ class SingleHistoryRecoveryIntegrationTest {
         String output = new String(prepare.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(0, prepare.waitFor(), output);
         try (var files = Files.list(bundle)) {
-            assertEquals(fresh ? 23 : 24, files.count());
+            assertEquals(fresh ? 24 : 25, files.count());
         }
         return bundle;
     }

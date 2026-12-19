@@ -35,6 +35,16 @@ public class RouteReviewService {
     }
 
     @Transactional(readOnly = true)
+    public Page<EvidencePoint> repairCandidates(UUID segmentId, int page, int size) {
+        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid page or page size");
+        var segment = segments.findById(segmentId).orElseThrow(() -> new java.util.NoSuchElementException("Route segment not found"));
+        if (segment.getEntryTime() == null) throw new IllegalStateException("Journey has no recorded entry time");
+        return locations.findRepairWindow(segment.getVehicleId(), segment.getEntryTime(), LocalDateTime.now(), PageRequest.of(page, size))
+                .map(point -> new EvidencePoint(point.getLocationId(), point.getTimestamp(), point.getLatitude(), point.getLongitude(),
+                        point.getSpeed(), point.getAccuracy(), point.getSatellites(), point.getIsValid(), point.getSequenceEpoch(), point.getSequenceNumber()));
+    }
+
+    @Transactional(readOnly = true)
     public Evidence evidence(UUID segmentId, int page, int size) {
         if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid page or page size");
         var segment = segments.findById(segmentId)

@@ -13,6 +13,8 @@ import com.example.tollTool.repository.LocationDataRepository;
 import com.example.tollTool.repository.VehicleRepository;
 import com.example.tollTool.repository.TollZoneRepository;
 import com.example.tollTool.repository.RouteSegmentRepository;
+import com.example.tollTool.repository.OfflineGpsPointRepository;
+import com.example.tollTool.entity.OfflineGpsPoint;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.locationtech.jts.geom.Point;
@@ -40,6 +42,7 @@ import java.util.HashSet;
 public class GPSProcessingService {
 
     private final LocationDataRepository locationDataRepository;
+    private final OfflineGpsPointRepository offlineGpsPoints;
     private final VehicleRepository vehicleRepository;
     private final TollZoneRepository tollZoneRepository;
     private final RouteSegmentRepository routeSegmentRepository;
@@ -63,6 +66,17 @@ public class GPSProcessingService {
     /**
      * Process a single location update from a vehicle unit with enhanced geo-fencing and route detection
      */
+    @Transactional
+    public LocationUpdateResponse processBufferedLocationUpdate(LocationUpdateRequest request, String expectedCredentialVersion) {
+        var vehicle = vehicleRepository.findByIdForUpdate(request.getVehicleId());
+        if (vehicle.isEmpty() || expectedCredentialVersion == null
+                || !expectedCredentialVersion.equals(vehicle.get().getDeviceCredentialVersion())) {
+            return LocationUpdateResponse.validationError(request.getVehicleId(),
+                    List.of("Device registration changed after this point was buffered"), List.of());
+        }
+        return processLocationUpdate(request);
+    }
+
     @Transactional
     public LocationUpdateResponse processLocationUpdate(LocationUpdateRequest request) {
         log.debug("Processing location update for vehicle: {}", request.getVehicleId());
@@ -111,6 +125,24 @@ public class GPSProcessingService {
                     return LocationUpdateResponse.validationError(request.getVehicleId(),
                             List.of("GPS timestamps must increase with sequence numbers, including held points"), List.of());
                 }
+            }
+
+            var pendingStates = List.of(OfflineGpsPoint.State.BUFFERED, OfflineGpsPoint.State.REVIEW_REQUIRED);
+            if (replayFingerprint != null) {
+                var staged = offlineGpsPoints.findByVehicleIdAndDeviceIdAndSequenceEpochAndSequenceNumber(
+                        request.getVehicleId(), request.getDeviceId(), request.getSequenceEpoch(), request.getSequenceNumber());
+                if (staged.isPresent() && !replayFingerprint.equals(staged.get().getFingerprint())) {
+                    return LocationUpdateResponse.validationError(request.getVehicleId(),
+                            List.of("A buffered point has different data for this sequence identity"), List.of());
+                }
+                if (offlineGpsPoints.hasEarlierOrConflictingPending(request.getVehicleId(), request.getDeviceId(),
+                        request.getSequenceEpoch(), request.getSequenceNumber(), pendingStates, OfflineGpsPoint.State.REVIEW_REQUIRED)) {
+                    return LocationUpdateResponse.validationError(request.getVehicleId(),
+                            List.of("Earlier or conflicting buffered GPS points must be resolved first"), List.of());
+                }
+            } else if (offlineGpsPoints.existsByVehicleIdAndStateIn(request.getVehicleId(), pendingStates)) {
+                return LocationUpdateResponse.validationError(request.getVehicleId(),
+                        List.of("Buffered GPS points must be resolved before unsequenced updates"), List.of());
             }
             
             // Step 2: Convert and validate GPS data

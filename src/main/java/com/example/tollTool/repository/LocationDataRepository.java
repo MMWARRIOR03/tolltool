@@ -37,6 +37,11 @@ public interface LocationDataRepository extends JpaRepository<LocationData, UUID
     Page<LocationData> findRouteHoldEvidence(@Param("vehicleId") String vehicleId, @Param("start") LocalDateTime start,
             @Param("holdTime") LocalDateTime holdTime, @Param("holdId") UUID holdId, Pageable pageable);
 
+    @Query("SELECT l FROM LocationData l WHERE l.vehicleId = :vehicleId AND l.timestamp BETWEEN :start AND :end " +
+            "ORDER BY l.timestamp ASC, l.locationId ASC")
+    Page<LocationData> findRepairWindow(@Param("vehicleId") String vehicleId, @Param("start") LocalDateTime start,
+                                        @Param("end") LocalDateTime end, Pageable pageable);
+
     // ===== Time-based Queries =====
 
     /**

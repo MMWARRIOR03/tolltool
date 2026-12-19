@@ -100,6 +100,7 @@ public class SecurityConfig {
                 
                 // API documentation endpoints (public)
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                .requestMatchers("/operator/**").permitAll()
                 
                 // Admin endpoints (ADMIN role only)
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
