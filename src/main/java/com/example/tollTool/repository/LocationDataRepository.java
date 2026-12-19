@@ -32,6 +32,11 @@ public interface LocationDataRepository extends JpaRepository<LocationData, UUID
     Optional<LocationData> findTopByVehicleIdAndReplayDeviceIdAndSequenceEpochOrderBySequenceNumberDesc(
             String vehicleId, String deviceId, UUID sequenceEpoch);
 
+    @Query("SELECT l FROM LocationData l WHERE l.vehicleId = :vehicleId AND l.timestamp >= :start " +
+           "AND (l.timestamp < :holdTime OR l.locationId = :holdId) ORDER BY l.timestamp ASC, l.locationId ASC")
+    Page<LocationData> findRouteHoldEvidence(@Param("vehicleId") String vehicleId, @Param("start") LocalDateTime start,
+            @Param("holdTime") LocalDateTime holdTime, @Param("holdId") UUID holdId, Pageable pageable);
+
     // ===== Time-based Queries =====
 
     /**

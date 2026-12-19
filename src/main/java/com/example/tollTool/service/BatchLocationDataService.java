@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Comparator;
+import java.util.Objects;
+import java.util.stream.IntStream;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -38,14 +41,51 @@ public class BatchLocationDataService {
                     .responses(List.of()).build();
         }
 
-        List<LocationUpdateResponse> responses = new ArrayList<>();
-        for (LocationUpdateRequest request : batchRequest.getLocationUpdates()) {
+        List<LocationUpdateRequest> requests = batchRequest.getLocationUpdates();
+        List<Integer> order = IntStream.range(0, requests.size()).boxed().collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        LocationUpdateRequest first = requests.get(0);
+        boolean singleSequencedStream = first != null && first.getVehicleId() != null && first.getDeviceId() != null
+                && first.getSequenceEpoch() != null && first.getSequenceNumber() != null
+                && requests.stream().allMatch(point -> point != null && point.getSequenceNumber() != null
+                    && Objects.equals(first.getVehicleId(), point.getVehicleId())
+                    && Objects.equals(first.getDeviceId(), point.getDeviceId())
+                    && Objects.equals(first.getSequenceEpoch(), point.getSequenceEpoch()));
+        if (singleSequencedStream) {
+            order.sort(Comparator.comparing(index -> requests.get(index).getSequenceNumber()));
+            for (int i = 0; i < order.size(); i++) {
+                var point = requests.get(order.get(i));
+                if (point.getTimestamp() == null) {
+                    return rejectBatch(batchRequest, startTime, "Every sequenced point must have a timestamp");
+                }
+                if (i == 0) continue;
+                var previous = requests.get(order.get(i - 1));
+                if (point.getSequenceNumber().equals(previous.getSequenceNumber())) {
+                    if (!GPSProcessingService.replayFingerprint(point).equals(GPSProcessingService.replayFingerprint(previous))) {
+                        return rejectBatch(batchRequest, startTime, "A sequence identity is used for different points in this batch");
+                    }
+                } else if (!point.getTimestamp().isAfter(previous.getTimestamp())) {
+                    return rejectBatch(batchRequest, startTime, "GPS timestamps must increase with sequence numbers");
+                }
+            }
+        }
+        List<LocationUpdateResponse> responses = new ArrayList<>(java.util.Collections.nCopies(requests.size(), null));
+        boolean streamFailed = false;
+        for (int index : order) {
+            LocationUpdateRequest request = requests.get(index);
+            if (singleSequencedStream && streamFailed) {
+                responses.set(index, LocationUpdateResponse.validationError(request.getVehicleId(),
+                        List.of("Not processed because an earlier sequence failed"), List.of()));
+                continue;
+            }
             try {
-                responses.add(gpsProcessingService.processLocationUpdate(request));
+                responses.set(index, gpsProcessingService.processLocationUpdate(request));
             } catch (Exception e) {
                 String vehicleId = request == null ? null : request.getVehicleId();
                 log.error("Error processing batch location update for vehicle: {}", vehicleId, e);
-                responses.add(LocationUpdateResponse.processingError(vehicleId, "Processing error"));
+                responses.set(index, LocationUpdateResponse.processingError(vehicleId, "Processing error"));
+            }
+            if (singleSequencedStream && !"SUCCESS".equals(responses.get(index).getStatus())) {
+                streamFailed = true;
             }
         }
         int successful = (int) responses.stream().filter(response -> "SUCCESS".equals(response.getStatus())).count();
@@ -55,6 +95,16 @@ public class BatchLocationDataService {
                 .failedUpdates(responses.size() - successful)
                 .processingTimeMs(System.currentTimeMillis() - startTime)
                 .responses(responses).build();
+    }
+
+    private BatchLocationUpdateResponse rejectBatch(BatchLocationUpdateRequest request, long startTime, String message) {
+        var responses = request.getLocationUpdates().stream()
+                .map(point -> LocationUpdateResponse.validationError(point == null ? null : point.getVehicleId(),
+                        List.of(message), List.of()))
+                .toList();
+        return BatchLocationUpdateResponse.builder().batchId(request.getBatchId())
+                .totalRequests(responses.size()).successfulUpdates(0).failedUpdates(responses.size())
+                .processingTimeMs(System.currentTimeMillis() - startTime).error(message).responses(responses).build();
     }
 
     public CompletableFuture<BatchLocationUpdateResponse> processBatchLocationUpdateAsync(BatchLocationUpdateRequest request) {

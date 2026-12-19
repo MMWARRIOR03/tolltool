@@ -106,6 +106,11 @@ public class GPSProcessingService {
                     return LocationUpdateResponse.validationError(request.getVehicleId(),
                             List.of("GPS sequence has a gap or is out of order; submit the missing points first"), List.of());
                 }
+                if (latestSequence.isPresent() && (request.getTimestamp() == null
+                        || !request.getTimestamp().isAfter(latestSequence.get().getTimestamp()))) {
+                    return LocationUpdateResponse.validationError(request.getVehicleId(),
+                            List.of("GPS timestamps must increase with sequence numbers, including held points"), List.of());
+                }
             }
             
             // Step 2: Convert and validate GPS data
@@ -169,6 +174,7 @@ public class GPSProcessingService {
                         .findByVehicleIdAndStatus(savedLocation.getVehicleId(), SegmentStatus.ACTIVE);
                 for (RouteSegment segment : activeSegments) {
                     segment.addFraudFlag("UNTRUSTED_GPS_UPDATE");
+                    segment.setHoldLocationId(savedLocation.getLocationId());
                     segment.setStatus(SegmentStatus.FRAUD_SUSPECTED);
                 }
                 routeSegmentRepository.saveAll(activeSegments);
@@ -598,6 +604,7 @@ public class GPSProcessingService {
 
                 if (segment.hasFraudIndicators()) {
                     segment.addFraudFlag("ROUTE_FRAUD_INDICATORS");
+                    segment.setHoldLocationId(exitLocation.getLocationId());
                     segment.setStatus(SegmentStatus.FRAUD_SUSPECTED);
                     routeSegmentRepository.save(segment);
                     log.warn("Holding route segment {} for fraud review", segment.getSegmentId());
@@ -857,7 +864,7 @@ public class GPSProcessingService {
         return locationData;
     }
 
-    private String replayFingerprint(LocationUpdateRequest request) {
+    static String replayFingerprint(LocationUpdateRequest request) {
         String payload = java.util.stream.Stream.of(request.getLatitude(), request.getLongitude(), request.getAltitude(),
                         request.getSpeed(), request.getHeading(), request.getSatellites(), request.getAccuracy(), request.getTimestamp())
                 .map(value -> value instanceof BigDecimal number ? number.stripTrailingZeros().toPlainString() : String.valueOf(value))

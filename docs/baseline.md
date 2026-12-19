@@ -10,6 +10,10 @@ The route-review work added V26 and passed focused runs covering administrator a
 
 A subsequent 28-test focused run passed for the GPS journey, review API, sequence-gap handling, fresh/exact-V2 migration checks and GPS controller validation. The limited baseline-unit selection also passed 196 tests. Gaps are rejected rather than buffered; out-of-order points and incomplete journey repair remain open.
 
+On 19 December, 30 focused GPS tests passed, including single-stream batch ordering, contradictory-batch rejection before processing, a GPS-to-toll journey and replay of that batch without a duplicate toll. These tests do not establish durable queuing or support for new points older than previously accepted data.
+
+Later on 19 December, a 41-test focused run passed for GPS journeys, batch validation, evidence access, and fresh/exact-V2 migrations; a subsequent nine-test run passed for replay ordering and held-route evidence edge cases, and the limited baseline-unit selection passed 196 tests. A separate fresh Flyway test exercised a real fraud hold with the V27 evidence foreign key. V27 was also applied to the separate local test database and the application health endpoint returned HTTP 200. The local services were returned to their prior stopped state.
+
 Recorded 15 December 2026 from the repository on macOS, Java 17.0.13 and Maven 3.9.11. Commands were run offline using the existing Maven cache. These results describe this checkout and environment, not a CI run.
 
 ## Build and tests

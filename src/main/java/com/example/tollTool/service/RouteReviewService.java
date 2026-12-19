@@ -34,6 +34,26 @@ public class RouteReviewService {
         return reviews.findById(segmentId);
     }
 
+    @Transactional(readOnly = true)
+    public Evidence evidence(UUID segmentId, int page, int size) {
+        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid page or page size");
+        var segment = segments.findById(segmentId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Route segment not found"));
+        if (segment.getHoldLocationId() == null || segment.getEntryTime() == null) {
+            throw new IllegalStateException("This held journey has no recorded evidence boundary");
+        }
+        var hold = locations.findById(segment.getHoldLocationId())
+                .orElseThrow(() -> new IllegalStateException("The recorded hold point is unavailable"));
+        if (!segment.getVehicleId().equals(hold.getVehicleId()) || hold.getTimestamp().isBefore(segment.getEntryTime())) {
+            throw new IllegalStateException("The recorded hold point is inconsistent with the journey");
+        }
+        var points = locations.findRouteHoldEvidence(segment.getVehicleId(), segment.getEntryTime(), hold.getTimestamp(),
+                hold.getLocationId(), PageRequest.of(page, size)).map(point -> new EvidencePoint(point.getLocationId(),
+                point.getTimestamp(), point.getLatitude(), point.getLongitude(), point.getSpeed(), point.getAccuracy(),
+                point.getSatellites(), point.getIsValid(), point.getSequenceEpoch(), point.getSequenceNumber()));
+        return new Evidence(segmentId, segment.getVehicleId(), segment.getEntryTime(), hold.getLocationId(), hold.getTimestamp(), points);
+    }
+
     @Transactional
     public Result decide(UUID segmentId, String reviewerId, RouteReview.Decision decision, String reason) {
         if (reviewerId == null || reviewerId.isBlank() || reviewerId.length() > 50 || decision == null || reason == null
@@ -79,4 +99,9 @@ public class RouteReviewService {
     }
 
     public record Result(UUID segmentId, RouteReview.Decision decision, UUID transactionId) {}
+    public record Evidence(UUID segmentId, String vehicleId, LocalDateTime entryTime, UUID holdLocationId,
+                           LocalDateTime holdTime, Page<EvidencePoint> points) {}
+    public record EvidencePoint(UUID locationId, LocalDateTime timestamp, BigDecimal latitude, BigDecimal longitude,
+                                BigDecimal speed, BigDecimal accuracy, Integer satellites, Boolean valid,
+                                UUID sequenceEpoch, Long sequenceNumber) {}
 }

@@ -39,6 +39,20 @@ public class RouteReviewController {
         return ResponseEntity.of(service.findDecision(segmentId));
     }
 
+    @GetMapping("/{segmentId}/evidence")
+    public ResponseEntity<?> evidence(@PathVariable UUID segmentId, @RequestParam(defaultValue = "0") int page,
+                                      @RequestParam(defaultValue = "20") int size) {
+        try {
+            return ResponseEntity.ok(service.evidence(segmentId, page, size));
+        } catch (java.util.NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(java.util.Map.of("error", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
+
     @PostMapping("/{segmentId}/approve")
     public ResponseEntity<?> approve(@PathVariable UUID segmentId, @Valid @RequestBody ReviewRequest request,
                                               @AuthenticationPrincipal TollUserPrincipal principal) {

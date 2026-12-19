@@ -103,6 +103,9 @@ public class RouteSegment {
     @Column(name = "fraud_flags")
     private String fraudFlags;
 
+    @Column(name = "hold_location_id")
+    private UUID holdLocationId;
+
     @Column(name = "notes", length = 500)
     @Size(max = 500, message = "Notes cannot exceed 500 characters")
     private String notes;

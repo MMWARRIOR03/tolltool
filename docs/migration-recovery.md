@@ -33,6 +33,8 @@ Subsequent migrations add durable mock top-up records (V23), sequenced GPS repla
 
 V26 adds audited route review decisions. It is included in the fresh chain and the experimental exact-V2 recovery bundle; other existing database histories still require a reviewed upgrade path.
 
+V27 records a foreign key from a newly held route to its hold location. Existing holds remain unlinked because their original boundary cannot be reliably reconstructed. Location retention must account for the reference.
+
 ## Recovery work
 
 1. Inventory each real database using read-only queries. `scripts/inventory-database.sql` records schema metadata and aggregate counts without selecting individual records; counts can take time on large databases. For example, use `psql -X -v ON_ERROR_STOP=1 -f scripts/inventory-database.sql` with the intended connection configured separately. When the history table exists, also inspect `SELECT installed_rank, version, description, success FROM flyway_schema_history ORDER BY installed_rank;`. Record backups and the application version associated with each database. Inventory output may contain sensitive schema details and should be protected.

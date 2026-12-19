@@ -62,6 +62,70 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void sequencedTimestampCannotMoveBackwardsAfterAHeldPoint() {
+        String vehicleId = "HOLDSEQ_" + UUID.randomUUID().toString().substring(0, 8);
+        vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("MH12AB6793")
+                .vehicleType(VehicleType.CAR).ownerId("FLOW_OWNER").deviceId("FLOW_DEVICE").build());
+        var epoch = UUID.randomUUID();
+        var now = LocalDateTime.now();
+        var first = location(vehicleId, "84.500", now.minusMinutes(10));
+        first.setSequenceEpoch(epoch);
+        first.setSequenceNumber(1L);
+        assertEquals("SUCCESS", gps.processLocationUpdate(first).getStatus());
+        doReturn(FraudAnalysisResult.builder().fraudDetected(true)
+                .detectedFraudTypes(java.util.List.of(FraudType.REPORTING_ANOMALY)).severityScore(5).build())
+                .when(fraudDetection).analyzeLocationData(argThat(point -> point != null &&
+                        new BigDecimal("84.501").compareTo(point.getLongitude()) == 0));
+        var held = location(vehicleId, "84.501", now.minusMinutes(5));
+        held.setSequenceEpoch(epoch);
+        held.setSequenceNumber(2L);
+        assertTrue(gps.processLocationUpdate(held).getMessage().contains("review"));
+        var earlier = location(vehicleId, "84.502", now.minusMinutes(7));
+        earlier.setSequenceEpoch(epoch);
+        earlier.setSequenceNumber(3L);
+        assertEquals("VALIDATION_ERROR", gps.processLocationUpdate(earlier).getStatus());
+        assertEquals(2, locations.findByVehicleIdAndTimestampBetween(vehicleId, now.minusMinutes(11), now).size());
+    }
+
+    @Test
+    void outOfOrderSingleDeviceBatchCreatesOnlyOneTollAndCanBeRetried() {
+        String vehicleId = "BATCH_" + UUID.randomUUID().toString().substring(0, 8);
+        vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("MH12AB6792")
+                .vehicleType(VehicleType.CAR).ownerId("FLOW_OWNER").deviceId("FLOW_DEVICE").build());
+        GeometryFactory geometry = new GeometryFactory(new PrecisionModel(), 4326);
+        zones.saveAndFlush(TollZone.builder().zoneName("Offline batch zone").roadType(RoadType.HIGHWAY)
+                .baseRate(new BigDecimal("2.50")).geofence(geometry.createPolygon(new Coordinate[]{
+                        new Coordinate(83.0, 28.0), new Coordinate(83.01, 28.0),
+                        new Coordinate(83.01, 28.1), new Coordinate(83.0, 28.1), new Coordinate(83.0, 28.0)})).build());
+        var now = LocalDateTime.now();
+        var epoch = UUID.randomUUID();
+        var outside = location(vehicleId, "82.999", now.minusMinutes(6));
+        var inside = location(vehicleId, "83.001", now.minusMinutes(4));
+        var exit = location(vehicleId, "83.011", now.minusMinutes(2));
+        var ordered = java.util.List.of(outside, inside, exit);
+        for (int i = 0; i < ordered.size(); i++) {
+            ordered.get(i).setSequenceEpoch(epoch);
+            ordered.get(i).setSequenceNumber((long) i + 1);
+        }
+        var conflicting = location(vehicleId, "82.998", outside.getTimestamp());
+        conflicting.setSequenceEpoch(epoch);
+        conflicting.setSequenceNumber(1L);
+        var rejected = gps.processBatchLocationUpdate(java.util.List.of(exit, outside, conflicting));
+        assertTrue(rejected.stream().allMatch(response -> "VALIDATION_ERROR".equals(response.getStatus())));
+        assertTrue(locations.findByVehicleIdAndTimestampBetween(vehicleId, now.minusMinutes(10), now).isEmpty());
+        assertTrue(transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).isEmpty());
+        var input = java.util.List.of(exit, outside, inside);
+        var result = gps.processBatchLocationUpdate(input);
+        assertEquals(3, result.size());
+        assertTrue(result.stream().allMatch(response -> "SUCCESS".equals(response.getStatus())));
+        assertEquals(1, transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).size());
+        var retry = gps.processBatchLocationUpdate(input);
+        assertEquals(result.stream().map(response -> response.getLocationId()).toList(),
+                retry.stream().map(response -> response.getLocationId()).toList());
+        assertEquals(1, transactions.findByVehicleIdOrderByTransactionTimeDesc(vehicleId).size());
+    }
+
+    @Test
     void concurrentTollPaymentRequestsOnlyProcessOnce() throws Exception {
         String vehicleId = "PAYRACE_" + UUID.randomUUID().toString().substring(0, 8);
         vehicles.saveAndFlush(Vehicle.builder().vehicleId(vehicleId).registrationNumber("MH12AB6791")
@@ -306,6 +370,10 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
         assertThrows(IllegalArgumentException.class, () -> tollCalculation.calculateToll(held.get(0)));
         String admin = jwt.generateAccessToken(TollUserPrincipal.createForAdmin("REVIEW_ADMIN", "review@example.com", "Review", "Admin"));
         String reviewPath = "/api/admin/route-reviews/" + held.get(0).getSegmentId();
+        assertNotNull(held.get(0).getHoldLocationId());
+        mvc.perform(get(reviewPath + "/evidence").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.points.totalElements").value(2))
+                .andExpect(jsonPath("$.points.content[1].valid").value(true));
         mvc.perform(get("/api/admin/route-reviews").header("Authorization", "Bearer " + userToken("FLOW_OWNER")))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/route-reviews").header("Authorization", "Bearer " + admin))
@@ -393,6 +461,17 @@ class TollCollectionWorkflowIntegrationTest extends BaseIntegrationTest {
         var segmentId = segments.findByVehicleIdAndStatus(vehicleId, SegmentStatus.FRAUD_SUSPECTED).get(0).getSegmentId();
         String admin = jwt.generateAccessToken(TollUserPrincipal.createForAdmin("REVIEW_ADMIN", "review@example.com", "Review", "Admin"));
         String path = "/api/admin/route-reviews/" + segmentId;
+        assertEquals("SUCCESS", gps.processLocationUpdate(location(vehicleId, "80.102", now)).getStatus());
+        mvc.perform(get(path + "/evidence").header("Authorization", "Bearer " + userToken("FLOW_OWNER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(path + "/evidence").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.holdLocationId").value(response.getLocationId().toString()))
+                .andExpect(jsonPath("$.points.totalElements").value(2))
+                .andExpect(jsonPath("$.points.content[1].valid").value(false));
+        mvc.perform(get(path + "/evidence").param("size", "1").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.points.totalPages").value(2));
+        mvc.perform(get(path + "/evidence").param("size", "101").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isBadRequest());
         mvc.perform(post(path + "/approve").header("Authorization", "Bearer " + admin)
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"reason\":\"Incomplete\"}"))
                 .andExpect(status().isConflict());
