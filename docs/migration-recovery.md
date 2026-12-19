@@ -37,6 +37,8 @@ V27 records a foreign key from a newly held route to its hold location. Existing
 
 V28 adds the durable offline GPS inbox and a unique device/epoch/sequence identity. It retains GPS payloads and review states; retention, review resolution and the upgrade path for other existing database histories still need operational design.
 
+V29 records whether a new inbox submission used the currently registered device credentials. Existing inbox rows default to unverified; a retry does not change their original provenance.
+
 ## Recovery work
 
 1. Inventory each real database using read-only queries. `scripts/inventory-database.sql` records schema metadata and aggregate counts without selecting individual records; counts can take time on large databases. For example, use `psql -X -v ON_ERROR_STOP=1 -f scripts/inventory-database.sql` with the intended connection configured separately. When the history table exists, also inspect `SELECT installed_rank, version, description, success FROM flyway_schema_history ORDER BY installed_rank;`. Record backups and the application version associated with each database. Inventory output may contain sensitive schema details and should be protected.

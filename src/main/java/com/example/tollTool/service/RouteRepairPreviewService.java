@@ -20,6 +20,8 @@ public class RouteRepairPreviewService {
     private final VehicleRepository vehicles;
     private final TollZoneRepository zones;
     private final OfflineGpsPointRepository inbox;
+    private final HistoricalGpsValidationService historicalValidation;
+    private final OfflineGpsEvidenceService offlineEvidence;
 
     @Transactional(readOnly = true)
     public Preview preview(UUID segmentId, UUID exitId, Map<UUID, UUID> replacements) {
@@ -45,7 +47,7 @@ public class RouteRepairPreviewService {
         var invalid = points.stream().filter(point -> !Boolean.TRUE.equals(point.getIsValid())).toList();
         if (invalid.isEmpty() || invalid.stream().noneMatch(point -> point.getLocationId().equals(hold.getLocationId()))
                 || replacements.size() != invalid.size()) throw new IllegalStateException("Every untrusted observation must have exactly one replacement");
-        var accepted = points.stream().filter(point -> Boolean.TRUE.equals(point.getIsValid())).toList();
+        var accepted = new ArrayList<>(points.stream().filter(point -> Boolean.TRUE.equals(point.getIsValid())).toList());
         var acceptedById = new HashMap<UUID, LocationData>();
         for (var point : accepted) {
             if (!point.isReliable()) throw new IllegalStateException("All observations used in the preview must be reliable");
@@ -55,11 +57,26 @@ public class RouteRepairPreviewService {
         for (var original : invalid) {
             UUID replacementId = replacements.get(original.getLocationId());
             var replacement = acceptedById.get(replacementId);
-            if (replacement == null || !used.add(replacementId) || !replacement.getTimestamp().equals(original.getTimestamp())
-                    || replacement.getSequenceEpoch() == null || replacement.getSequenceNumber() == null
-                    || vehicle.getDeviceId() == null || !vehicle.getDeviceId().equals(replacement.getReplayDeviceId())) {
-                throw new IllegalStateException("Each replacement must be an accepted sequenced point from the registered device at the same timestamp");
+            if (replacement == null && replacementId != null) {
+                replacement = offlineEvidence.loadValidated(replacementId).point();
+                if (!segment.getVehicleId().equals(replacement.getVehicleId())) throw new IllegalStateException("Replacement belongs to another vehicle");
+                accepted.add(replacement);
+            } else if (replacement != null && (replacement.getSequenceEpoch() == null || replacement.getSequenceNumber() == null
+                    || vehicle.getDeviceId() == null || !vehicle.getDeviceId().equals(replacement.getReplayDeviceId())
+                    || vehicle.getDeviceCredentialVersion() == null
+                    || !inbox.existsByLocationIdAndVehicleIdAndDeviceIdAndCredentialVersionAndDeviceAuthenticatedTrueAndState(
+                            replacementId, segment.getVehicleId(), vehicle.getDeviceId(), vehicle.getDeviceCredentialVersion(), OfflineGpsPoint.State.PROCESSED))) {
+                throw new IllegalStateException("Each replacement must be an accepted sequenced point submitted by the currently registered device at the same timestamp");
             }
+            if (replacement == null || !used.add(replacementId) || !replacement.getTimestamp().equals(original.getTimestamp())) {
+                throw new IllegalStateException("Each untrusted observation requires a unique replacement at the same timestamp");
+            }
+        }
+        accepted.sort(Comparator.comparing(LocationData::getTimestamp).thenComparing(LocationData::getLocationId));
+        for (var replacementId : used) {
+            int index = -1;
+            for (int i = 0; i < accepted.size(); i++) if (replacementId.equals(accepted.get(i).getLocationId())) { index = i; break; }
+            historicalValidation.validate(accepted, index);
         }
         if (accepted.size() < 2 || !accepted.get(0).getTimestamp().equals(segment.getEntryTime())
                 || !accepted.get(accepted.size() - 1).getLocationId().equals(exitId)

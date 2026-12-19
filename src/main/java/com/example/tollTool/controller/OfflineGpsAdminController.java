@@ -3,6 +3,7 @@ package com.example.tollTool.controller;
 import com.example.tollTool.dto.LocationUpdateRequest;
 import com.example.tollTool.entity.OfflineGpsPoint;
 import com.example.tollTool.repository.OfflineGpsPointRepository;
+import com.example.tollTool.service.OfflineGpsEvidenceService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.*;
@@ -19,6 +20,7 @@ import java.util.*;
 public class OfflineGpsAdminController {
     private final OfflineGpsPointRepository points;
     private final ObjectMapper mapper;
+    private final OfflineGpsEvidenceService evidence;
 
     @GetMapping
     public ResponseEntity<?> pending(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
@@ -33,10 +35,21 @@ public class OfflineGpsAdminController {
         var point = points.findById(id);
         if (point.isEmpty()) return ResponseEntity.notFound().build();
         var p = point.get();
-        return ResponseEntity.ok(new Detail(p.getId(), p.getState(), p.getReason(), p.getLocationId(), p.getCreatedAt(),
+        return ResponseEntity.ok(new Detail(p.getId(), p.getState(), p.getReason(), p.getLocationId(), p.getCreatedAt(), p.isDeviceAuthenticated(),
                 mapper.readValue(p.getPayload(), LocationUpdateRequest.class)));
     }
 
+    @GetMapping("/{id}/historical-validation")
+    public ResponseEntity<?> historicalValidation(@PathVariable UUID id) {
+        try {
+            return ResponseEntity.ok(evidence.validate(id));
+        } catch (NoSuchElementException e) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(409).body(Map.of("error", e.getMessage()));
+        }
+    }
+
     public record Summary(UUID id, String vehicleId, String deviceId, UUID sequenceEpoch, Long sequenceNumber, String reason, LocalDateTime createdAt) {}
-    public record Detail(UUID id, OfflineGpsPoint.State state, String reason, UUID locationId, LocalDateTime createdAt, LocationUpdateRequest point) {}
+    public record Detail(UUID id, OfflineGpsPoint.State state, String reason, UUID locationId, LocalDateTime createdAt, boolean deviceAuthenticated, LocationUpdateRequest point) {}
 }

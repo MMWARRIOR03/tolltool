@@ -42,6 +42,11 @@ public interface LocationDataRepository extends JpaRepository<LocationData, UUID
     Page<LocationData> findRepairWindow(@Param("vehicleId") String vehicleId, @Param("start") LocalDateTime start,
                                         @Param("end") LocalDateTime end, Pageable pageable);
 
+    @Query("SELECT COUNT(l) FROM LocationData l WHERE l.vehicleId <> :vehicleId AND l.latitude = :latitude " +
+           "AND l.longitude = :longitude AND l.timestamp BETWEEN :start AND :end")
+    long countHistoricalCoordinateDuplicates(@Param("vehicleId") String vehicleId, @Param("latitude") BigDecimal latitude,
+            @Param("longitude") BigDecimal longitude, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
     // ===== Time-based Queries =====
 
     /**
@@ -69,6 +74,12 @@ public interface LocationDataRepository extends JpaRepository<LocationData, UUID
     LocationData findTopByVehicleIdOrderByTimestampDesc(String vehicleId);
 
     LocationData findTopByVehicleIdAndIsValidTrueOrderByTimestampDesc(String vehicleId);
+
+    List<LocationData> findTop5ByVehicleIdAndIsValidTrueAndTimestampBeforeOrderByTimestampDesc(String vehicleId, LocalDateTime timestamp);
+
+    Optional<LocationData> findFirstByVehicleIdAndIsValidTrueAndTimestampAfterOrderByTimestampAsc(String vehicleId, LocalDateTime timestamp);
+
+    boolean existsByVehicleIdAndIsValidTrueAndTimestamp(String vehicleId, LocalDateTime timestamp);
 
     /**
      * Find top N location data points for a vehicle ordered by timestamp descending

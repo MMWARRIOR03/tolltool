@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.core.context.SecurityContextHolder;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -31,6 +32,18 @@ public class OfflineGpsStorageService {
                 || vehicle.getDeviceSecretHash() == null || vehicle.getDeviceCredentialVersion() == null) {
             throw new IllegalArgumentException("Device is not registered for an active vehicle");
         }
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        boolean deviceAuthenticated = false;
+        if (authentication != null && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof TollUserPrincipal principal
+                && "DEVICE".equals(principal.getUserType())) {
+            if (!principal.isDevice() || !vehicle.getVehicleId().equals(principal.getVehicleId())
+                    || !vehicle.getDeviceId().equals(principal.getUserId())
+                    || !vehicle.getDeviceCredentialVersion().equals(principal.getDeviceCredentialVersion())) {
+                throw new IllegalStateException("Device registration changed before the point was stored");
+            }
+            deviceAuthenticated = true;
+        }
         String fingerprint = GPSProcessingService.replayFingerprint(request);
         var existing = points.findByVehicleIdAndDeviceIdAndSequenceEpochAndSequenceNumber(request.getVehicleId(), request.getDeviceId(), request.getSequenceEpoch(), request.getSequenceNumber());
         if (existing.isPresent()) {
@@ -43,6 +56,7 @@ public class OfflineGpsStorageService {
         try {
             var point = OfflineGpsPoint.builder().id(UUID.randomUUID()).vehicleId(request.getVehicleId()).deviceId(request.getDeviceId())
                     .credentialVersion(vehicle.getDeviceCredentialVersion())
+                    .deviceAuthenticated(deviceAuthenticated)
                     .sequenceEpoch(request.getSequenceEpoch()).sequenceNumber(request.getSequenceNumber()).fingerprint(fingerprint)
                     .payload(mapper.writeValueAsString(request)).state(OfflineGpsPoint.State.BUFFERED).createdAt(LocalDateTime.now()).build();
             points.saveAndFlush(point);

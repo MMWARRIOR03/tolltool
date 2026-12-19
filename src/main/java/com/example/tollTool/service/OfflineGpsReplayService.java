@@ -8,9 +8,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 @RequiredArgsConstructor
@@ -21,6 +24,7 @@ public class OfflineGpsReplayService {
     private final LocationDataRepository locations;
     private final GPSProcessingService gps;
     private final ObjectMapper mapper;
+    private final AtomicInteger nextReplayPage = new AtomicInteger();
 
     public Receipt submit(LocationUpdateRequest request) {
         UUID id = storage.enqueue(request); // committed before any processing
@@ -32,6 +36,30 @@ public class OfflineGpsReplayService {
     public java.util.Optional<Receipt> receipt(UUID id) {
         return points.findById(id).map(point -> new Receipt(point.getId(), point.getState(), point.getLocationId(), point.getReason()));
     }
+
+    /** Retry buffered streams after a restart, including streams with no new device request. */
+    @Scheduled(initialDelayString = "${app.gps.replay.initial-delay-ms:60000}",
+            fixedDelayString = "${app.gps.replay.retry-delay-ms:60000}")
+    public void replayBuffered() {
+        int pageNumber = Math.max(0, nextReplayPage.get());
+        var page = points.findByState(OfflineGpsPoint.State.BUFFERED,
+                PageRequest.of(pageNumber, 100, Sort.by("createdAt").ascending().and(Sort.by("id"))));
+        if (page.isEmpty()) {
+            nextReplayPage.set(0);
+            return;
+        }
+        nextReplayPage.set(page.hasNext() ? pageNumber + 1 : 0);
+        page.getContent().stream().map(p -> new Stream(p.getVehicleId(), p.getDeviceId(), p.getSequenceEpoch()))
+                .distinct().forEach(stream -> {
+                    try {
+                        drain(stream.vehicleId(), stream.deviceId(), stream.epoch());
+                    } catch (RuntimeException e) {
+                        log.warn("Could not retry offline GPS stream for vehicle {}", stream.vehicleId(), e);
+                    }
+                });
+    }
+
+    private record Stream(String vehicleId, String deviceId, UUID epoch) {}
 
     private void drain(String vehicleId, String deviceId, UUID epoch) {
         for (int batch = 0; batch < 20; batch++) {
@@ -53,11 +81,13 @@ public class OfflineGpsReplayService {
                     boolean gap = reason.contains("sequence has a gap or is out of order");
                     boolean overtaken = gap && locations.findTopByVehicleIdAndReplayDeviceIdAndSequenceEpochOrderBySequenceNumberDesc(
                             vehicleId, deviceId, epoch).map(last -> point.getSequenceNumber() < last.getSequenceNumber()).orElse(false);
+                    log.debug("Offline GPS point {} could not be processed: {}", point.getId(), reason);
                     if (!gap || overtaken) {
                         points.finish(point.getId(), OfflineGpsPoint.State.REVIEW_REQUIRED, null, reason.length() > 500 ? reason.substring(0, 500) : reason);
                     }
                     return;
                 } else {
+                    log.debug("Offline GPS point {} remains buffered: status={}, message={}", point.getId(), response.getStatus(), response.getMessage());
                     return;
                 }
             } catch (Exception e) {

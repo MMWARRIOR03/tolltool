@@ -76,6 +76,58 @@ class OfflineGpsReplayIntegrationTest extends BaseIntegrationTest {
         assertEquals(OfflineGpsPoint.State.BUFFERED, replay.submit(next).state());
     }
 
+    @Test void resetStartsANewEpochButCannotProveTheOldEpochWasComplete() {
+        assertEquals(OfflineGpsPoint.State.PROCESSED, replay.submit(point(1, 0)).state());
+        var afterReset = point(0, 1);
+        afterReset.setSequenceEpoch(UUID.randomUUID());
+        assertEquals(OfflineGpsPoint.State.PROCESSED, replay.submit(afterReset).state());
+        var missingOldPoint = point(2, 0);
+        missingOldPoint.setTimestamp(time.plusSeconds(30));
+        assertEquals(OfflineGpsPoint.State.REVIEW_REQUIRED, replay.submit(missingOldPoint).state());
+        assertEquals(2, locations.findByVehicleIdAndTimestampBetween(vehicleId, time.minusMinutes(1), time.plusMinutes(2)).size());
+    }
+
+    @Test void authenticatedLateEvidenceCanBeValidatedAgainstHistoricalNeighbours() throws Exception {
+        assertEquals("SUCCESS", gps.processLocationUpdate(point(1, 0)).getStatus());
+        assertEquals("SUCCESS", gps.processLocationUpdate(point(2, 2)).getStatus());
+        var device = TollUserPrincipal.createForDevice("OFFLINE_DEVICE", vehicleId);
+        device.setDeviceCredentialVersion(vehicles.findById(vehicleId).orElseThrow().getDeviceCredentialVersion());
+        var late = point(1, 1);
+        late.setSequenceEpoch(UUID.randomUUID());
+        var response = mvc.perform(post("/api/gps/replay/inbox").header("Authorization", "Bearer " + jwt.generateAccessToken(device))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(late)))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.state").value("REVIEW_REQUIRED"))
+                .andReturn().getResponse().getContentAsString();
+        var id = mapper.readTree(response).get("id").asText();
+        var admin = TollUserPrincipal.createForAdmin("REVIEW_ADMIN", "review@example.com", "Review", "Admin");
+        mvc.perform(get("/api/admin/offline-gps/" + id + "/historical-validation")
+                .header("Authorization", "Bearer " + jwt.generateAccessToken(device))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/offline-gps/" + id + "/historical-validation")
+                .header("Authorization", "Bearer " + jwt.generateAccessToken(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approvedForBilling").value(false))
+                .andExpect(jsonPath("$.previousLocationId").exists()).andExpect(jsonPath("$.nextLocationId").exists());
+        assertEquals(2, locations.findByVehicleIdAndTimestampBetween(vehicleId, time.minusMinutes(1), time.plusMinutes(3)).size());
+        var vehicle = vehicles.findById(vehicleId).orElseThrow();
+        vehicle.setDeviceCredentialVersion(UUID.randomUUID().toString());
+        vehicles.saveAndFlush(vehicle);
+        mvc.perform(get("/api/admin/offline-gps/" + id + "/historical-validation")
+                .header("Authorization", "Bearer " + jwt.generateAccessToken(admin))).andExpect(status().isConflict());
+    }
+
+    @Test void administratorSubmittedLatePointCannotBecomeDeviceEvidence() throws Exception {
+        assertEquals("SUCCESS", gps.processLocationUpdate(point(1, 0)).getStatus());
+        assertEquals("SUCCESS", gps.processLocationUpdate(point(2, 2)).getStatus());
+        var admin = TollUserPrincipal.createForAdmin("REVIEW_ADMIN", "review@example.com", "Review", "Admin");
+        var late = point(1, 1); late.setSequenceEpoch(UUID.randomUUID());
+        var response = mvc.perform(post("/api/gps/replay/inbox").header("Authorization", "Bearer " + jwt.generateAccessToken(admin))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(late)))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.state").value("REVIEW_REQUIRED"))
+                .andReturn().getResponse().getContentAsString();
+        var id = mapper.readTree(response).get("id").asText();
+        mvc.perform(get("/api/admin/offline-gps/" + id + "/historical-validation")
+                .header("Authorization", "Bearer " + jwt.generateAccessToken(admin))).andExpect(status().isConflict());
+    }
+
     @Test void bufferedPointsFromPreviousDeviceRegistrationAreHeld() {
         var buffered = replay.submit(point(2, 1));
         assertEquals(OfflineGpsPoint.State.BUFFERED, buffered.state());
@@ -86,12 +138,32 @@ class OfflineGpsReplayIntegrationTest extends BaseIntegrationTest {
         assertEquals(OfflineGpsPoint.State.REVIEW_REQUIRED, replay.receipt(buffered.id()).orElseThrow().state());
     }
 
+    @Test void credentialRotationBeforeEnqueueCannotBeRecordedAsAuthenticated() {
+        var vehicle = vehicles.findById(vehicleId).orElseThrow();
+        var principal = TollUserPrincipal.createForDevice("OFFLINE_DEVICE", vehicleId);
+        principal.setDeviceCredentialVersion(vehicle.getDeviceCredentialVersion());
+        vehicle.setDeviceCredentialVersion(UUID.randomUUID().toString());
+        vehicles.saveAndFlush(vehicle);
+        var authentication = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                principal, null, principal.getAuthorities());
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            assertThrows(IllegalStateException.class, () -> replay.submit(point(1, 0)));
+            assertTrue(inbox.findByVehicleIdAndDeviceIdAndSequenceEpochAndSequenceNumber(
+                    vehicleId, "OFFLINE_DEVICE", epoch, 1L).isEmpty());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
     @Test void failedProcessingRemainsDurableAndSucceedsOnRetry() {
         var request = point(1, 0);
         doThrow(new IllegalStateException("temporary failure")).when(gps).processBufferedLocationUpdate(any(), anyString());
         var first = replay.submit(request);
         assertEquals(OfflineGpsPoint.State.BUFFERED, first.state());
         doCallRealMethod().when(gps).processBufferedLocationUpdate(any(), anyString());
+        replay.replayBuffered();
+        assertEquals(OfflineGpsPoint.State.PROCESSED, replay.receipt(first.id()).orElseThrow().state());
         var retry = replay.submit(request);
         assertEquals(first.id(), retry.id());
         assertEquals(OfflineGpsPoint.State.PROCESSED, retry.state());
@@ -120,7 +192,18 @@ class OfflineGpsReplayIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/admin/offline-gps/" + id).header("Authorization", "Bearer " + jwt.generateAccessToken(admin)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.point.vehicleId").value(vehicleId))
+                .andExpect(jsonPath("$.deviceAuthenticated").value(true))
                 .andExpect(jsonPath("$.point.deviceToken").doesNotExist());
+        var adminPoint = point(4, 3);
+        var adminResponse = mvc.perform(post("/api/gps/replay/inbox").header("Authorization", "Bearer " + jwt.generateAccessToken(admin))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(adminPoint)))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        var adminPointId = mapper.readTree(adminResponse).get("id").asText();
+        mvc.perform(post("/api/gps/replay/inbox").header("Authorization", "Bearer " + token)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(adminPoint)))
+                .andExpect(status().isAccepted());
+        mvc.perform(get("/api/admin/offline-gps/" + adminPointId).header("Authorization", "Bearer " + jwt.generateAccessToken(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deviceAuthenticated").value(false));
         point.setVehicleId("OTHER_VEHICLE");
         mvc.perform(post("/api/gps/replay/inbox").header("Authorization", "Bearer " + token)
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(point)))

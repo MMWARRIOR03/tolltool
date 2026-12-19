@@ -14,6 +14,7 @@ public class OfflineGpsPoint {
     @Column(name = "vehicle_id", nullable = false, length = 50) private String vehicleId;
     @Column(name = "device_id", nullable = false, length = 50) private String deviceId;
     @Column(name = "credential_version", nullable = false, length = 36) private String credentialVersion;
+    @Builder.Default @Column(name = "device_authenticated", nullable = false) private boolean deviceAuthenticated = false;
     @Column(name = "sequence_epoch", nullable = false) private UUID sequenceEpoch;
     @Column(name = "sequence_number", nullable = false) private Long sequenceNumber;
     @Column(name = "fingerprint", nullable = false, length = 64) private String fingerprint;

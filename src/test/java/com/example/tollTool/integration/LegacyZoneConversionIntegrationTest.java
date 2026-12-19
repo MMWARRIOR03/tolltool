@@ -256,8 +256,8 @@ class LegacyZoneConversionIntegrationTest {
         assertEquals(0, recovery("22").migrate().migrationsExecuted);
         var topUpMigration = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                 .locations("classpath:db/migration").table("flyway_post22_history")
-                .baselineOnMigrate(true).baselineVersion("22").target("28").load();
-        assertEquals(6, topUpMigration.migrate().migrationsExecuted);
+                .baselineOnMigrate(true).baselineVersion("22").target("29").load();
+        assertEquals(7, topUpMigration.migrate().migrationsExecuted);
         try (var connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
              var statement = connection.createStatement();
              var rows = statement.executeQuery("SELECT amount, legacy_distance_km, legacy_entry_latitude, updated_at FROM toll_transaction_audit_logs WHERE transaction_id='audit-test'")) {

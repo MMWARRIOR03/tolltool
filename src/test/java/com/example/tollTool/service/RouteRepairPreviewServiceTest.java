@@ -24,6 +24,8 @@ class RouteRepairPreviewServiceTest {
     @Mock VehicleRepository vehicles;
     @Mock TollZoneRepository zones;
     @Mock OfflineGpsPointRepository inbox;
+    @Mock HistoricalGpsValidationService historicalValidation;
+    @Mock OfflineGpsEvidenceService offlineEvidence;
     @InjectMocks RouteRepairPreviewService preview;
     UUID segmentId, holdId, exitId, replacementId;
     LocationData replacement;
@@ -47,7 +49,9 @@ class RouteRepairPreviewServiceTest {
         when(segments.findById(segmentId)).thenReturn(Optional.of(route));
         when(locations.findById(holdId)).thenReturn(Optional.of(invalid));
         when(locations.findById(exitId)).thenReturn(Optional.of(exit));
-        when(vehicles.findById("VEHICLE")).thenReturn(Optional.of(Vehicle.builder().deviceId("DEVICE").build()));
+        when(vehicles.findById("VEHICLE")).thenReturn(Optional.of(Vehicle.builder().deviceId("DEVICE").deviceCredentialVersion("VERSION").build()));
+        when(inbox.existsByLocationIdAndVehicleIdAndDeviceIdAndCredentialVersionAndDeviceAuthenticatedTrueAndState(
+                replacementId,"VEHICLE","DEVICE","VERSION",OfflineGpsPoint.State.PROCESSED)).thenReturn(true);
         when(zones.findById(zoneId)).thenReturn(Optional.of(zone));
         when(locations.findRepairWindow(eq("VEHICLE"),eq(entry),eq(exit.getTimestamp()),any())).thenReturn(new PageImpl<>(List.of(first,invalid,replacement,exit)));
     }
@@ -62,12 +66,26 @@ class RouteRepairPreviewServiceTest {
     }
 
     @Test void rejectsReplacementWithoutDeviceProvenance() {
-        replacement.setReplayDeviceId(null);
+        when(inbox.existsByLocationIdAndVehicleIdAndDeviceIdAndCredentialVersionAndDeviceAuthenticatedTrueAndState(
+                replacementId,"VEHICLE","DEVICE","VERSION",OfflineGpsPoint.State.PROCESSED)).thenReturn(false);
         assertThrows(IllegalStateException.class,()->preview.preview(segmentId,exitId,Map.of(holdId,replacementId)));
     }
 
     @Test void rejectsMissingReplacement() {
         assertThrows(IllegalStateException.class,()->preview.preview(segmentId,exitId,Map.of()));
+    }
+
+    @Test void previewsQuarantinedDeviceEvidenceWithoutPersistingIt() {
+        var current = locations.findRepairWindow("VEHICLE",entry,entry.plusMinutes(2),org.springframework.data.domain.PageRequest.of(0,1001));
+        var withoutReplacement = current.getContent().stream().filter(p -> !p.getLocationId().equals(replacementId)).toList();
+        when(locations.findRepairWindow(eq("VEHICLE"),eq(entry),eq(entry.plusMinutes(2)),any()))
+                .thenReturn(new PageImpl<>(withoutReplacement));
+        when(offlineEvidence.loadValidated(replacementId))
+                .thenReturn(new OfflineGpsEvidenceService.Validated(replacement,withoutReplacement.get(0).getLocationId(),exitId));
+        var result = preview.preview(segmentId,exitId,Map.of(holdId,replacementId));
+        assertFalse(result.billable());
+        assertEquals(1,result.replacedPoints());
+        verify(locations,never()).save(any());
     }
 
     private LocationData point(UUID id, LocalDateTime timestamp, String longitude, boolean valid) {

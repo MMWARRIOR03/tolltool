@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  let token = null, page = 0, pages = 0, selected = null, evidencePage = 0, evidencePages = 0, offlinePage = 0, offlinePages = 0, candidatePage = 0, candidatePages = 0;
+  let token = null, page = 0, pages = 0, selected = null, selectedOffline = null, evidencePage = 0, evidencePages = 0, offlinePage = 0, offlinePages = 0, candidatePage = 0, candidatePages = 0;
   const text = (id, value) => { $(id).textContent = value == null || value === '' ? '—' : String(value); };
   const date = value => value ? value.replace('T', ' ').slice(0, 16) : 'Not recorded';
   async function api(path, options = {}) {
@@ -14,7 +14,7 @@
     return (response.headers.get('content-type') || '').includes('application/json') ? response.json() : response.text();
   }
   function showLoggedOut(message = '') {
-    token = null; selected = null; $('workspace').hidden = true; $('login-panel').hidden = false; $('signout').hidden = true;
+    token = null; selected = null; selectedOffline = null; $('workspace').hidden = true; $('login-panel').hidden = false; $('signout').hidden = true;
     $('login').reset(); text('login-error', message); if (!message) $('login-error').textContent = '';
   }
   $('login').addEventListener('submit', async event => {
@@ -46,10 +46,18 @@
   }
   async function selectOffline(id) {
     try {
-      const data=await api(`/api/admin/offline-gps/${encodeURIComponent(id)}`); selected=null; $('empty-detail').hidden=true; $('detail-content').hidden=true; $('offline-detail').hidden=false; $('notice').textContent='';
+      const data=await api(`/api/admin/offline-gps/${encodeURIComponent(id)}`); selected=null; selectedOffline=id; $('offline-validation').textContent=''; $('empty-detail').hidden=true; $('detail-content').hidden=true; $('offline-detail').hidden=false; $('notice').textContent='';
       text('offline-vehicle',data.point.vehicleId); text('offline-id',data.id); text('offline-reason',data.reason||'Held for review'); text('offline-time',date(data.point.timestamp)); text('offline-sequence',data.point.sequenceNumber); text('offline-latitude',data.point.latitude); text('offline-longitude',data.point.longitude); loadQueue();
     } catch(error) { $('notice').textContent=error.message; }
   }
+  $('validate-offline').addEventListener('click', async () => {
+    if (!selectedOffline) return;
+    const id=selectedOffline;
+    try {
+      await api(`/api/admin/offline-gps/${encodeURIComponent(id)}/historical-validation`);
+      if (selectedOffline===id) text('offline-validation','Checks passed. This point remains held and is not approved for billing.');
+    } catch (error) { if (selectedOffline===id) text('offline-validation',error.message); }
+  });
   async function loadQueue() {
     $('queue-list').replaceChildren(); const loading = document.createElement('p'); loading.className='empty'; loading.textContent='Loading journeys…'; $('queue-list').append(loading);
     try {
@@ -64,7 +72,7 @@
     } catch(error) { $('queue-list').replaceChildren(); const message=document.createElement('p'); message.className='empty'; message.textContent=error.message; $('queue-list').append(message); }
   }
   function select(route) {
-    selected = route; evidencePage = 0; $('empty-detail').hidden=true; $('offline-detail').hidden=true; $('detail-content').hidden=false; $('notice').textContent=''; $('decision-status').textContent=''; $('reason').value='';
+    selected = route; selectedOffline=null; evidencePage = 0; $('empty-detail').hidden=true; $('offline-detail').hidden=true; $('detail-content').hidden=false; $('notice').textContent=''; $('decision-status').textContent=''; $('reason').value='';
     text('segment-short', route.segmentId.slice(0,8)); text('vehicle',route.vehicleId); text('segment-id',route.segmentId); text('entry',date(route.entryTime)); text('exit',date(route.exitTime));
     text('distance',route.distanceKm == null ? 'Not available' : `${route.distanceKm} km`); text('zone',route.tollZoneId); text('flags',route.fraudFlags || 'No flags recorded');
     $('repair-preview').hidden = !(route.fraudFlags || '').includes('UNTRUSTED_GPS_UPDATE'); $('repair-exit').value=''; $('repair-pairs').value=''; $('repair-result').textContent=''; $('repair-candidates').replaceChildren(); candidatePage=0; candidatePages=0; text('candidate-page',''); $('candidate-prev').disabled=true; $('candidate-next').disabled=true;
